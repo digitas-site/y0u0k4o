@@ -1,0 +1,40 @@
+#buyback-tabs{display:flex;gap:7px;overflow:auto;padding:4px 2px 8px;margin-bottom:8px}
+#buyback-tabs button{white-space:nowrap}
+#buyback-tabs [aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.bb-stack{display:grid;gap:12px}.bb-panel{padding:16px}.bb-panel h2,.bb-panel h3{margin:0 0 8px}
+.bb-toolbar,.bb-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.bb-toolbar{justify-content:space-between}
+.bb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:9px}
+.bb-kpi{padding:12px 15px}.bb-kpi strong{display:block;margin-top:3px;font-size:1.45rem}
+.bb-alert{background:#fff1ef;border-color:#edc6bf;color:#85282f}
+.bb-alert button:hover{background:#fff0f0}
+.bb-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(177px,1fr);gap:8px;overflow:auto;padding:2px 2px 12px}
+.bb-lane{border:1px solid var(--line);border-radius:10px;background:#eaf0f7;padding:8px;min-height:133px}
+.bb-lane h3{font-size:.9rem;margin:0;padding:3px 2px}.bb-lane .sub{margin:0 0 8px}
+.bb-card{display:grid;gap:6px;border-radius:8px;padding:9px;margin-bottom:7px;overflow-wrap:anywhere}
+.bb-card button:first-child{text-align:left}.bb-card button{font-size:.85rem}
+.bb-table{min-width:690px}
+.bb-table th,.bb-table td{width:auto;padding:7px 9px;white-space:normal}
+.bb-table td:nth-child(2){width:auto;white-space:normal}
+.bb-table .link{font-size:inherit}
+.bb-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:9px}
+#buyback-editor{width:min(800px,calc(100% - 24px))}
+#buyback-editor label>*{width:100%;min-width:0}
+.bb-lines{display:grid;gap:8px}.bb-line{display:grid;grid-template-columns:minmax(110px,1.2fr) 1fr repeat(3,minmax(72px,.8fr)) auto;gap:6px;align-items:end}
+.bb-label,.bb-line label{font-size:.86rem}.bb-line input,.bb-line select{padding:6px}
+#buyback-notice{margin-top:10px;color:#245d4b}.bb-wrap{overflow-wrap:anywhere;white-space:pre-wrap}
+.bb-metrics button[aria-pressed=true]{background:#edf3ff;border-color:#4f73ca}
+.bb-empty{padding:8px;color:var(--muted)}
+@media(max-width:635px){.bb-line{grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);padding:7px;border-radius:7px}}
+@media print{
+  body.bb-printing > :not(#buyback-print){display:none!important}
+  body.bb-printing #buyback-print{display:block!important;background:white;color:black;padding:25mm 18mm}
+  #buyback-print h1{margin-bottom:12mm}
+  #buyback-print dt{font-weight:bold;border-top:1px solid #999;padding-top:3mm}
+  #buyback-print dd{margin:1mm 0 5mm;white-space:pre-wrap}
+}
+.bb-role{margin:0 0 6px;color:var(--muted);font-size:.875rem}
+#buyback-editor .bb-check{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+#buyback-editor .bb-check input{width:auto}
+#buyback-editor .bb-alert{border-radius:6px;padding:8px}
+@media print{@page{size:A4}}
