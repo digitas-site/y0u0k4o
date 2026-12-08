@@ -1,7 +1,7 @@
 "use strict";
 const workbookTools = (() => {
   let loading;
-  const scriptUrl=new URL("./vendor/xlsx.full.min.js",document.currentScript.src).href;
+  const scriptUrl=new URL("./xlsx.full.min.js",document.currentScript.src).href;
   function library() {
     if (window.XLSX) return Promise.resolve(window.XLSX);
     loading??=new Promise((resolve,reject)=>{
