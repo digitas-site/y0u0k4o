@@ -773,8 +773,9 @@
         if (!deal||deal.customer!==account.id) throw error("顧客コードと相談番号の組み合わせが一致しません。");
         if (deal.phase===phases[7]) throw error("失注した相談には入庫を登録できません。");
       } else {
-        const signature=account.id+"\0"+normalized(slip);
-        const stored=d.cases.find(x=>x.directKey===signature);
+        const signature=account.id+"\u001f"+normalized(slip);
+        const legacySignature=account.id+"\0"+normalized(slip);
+        const stored=d.cases.find(x=>x.directKey===signature||x.directKey===legacySignature);
         deal=stored??direct.get(signature);
         if (!deal && !prior) {
           let assigned;
@@ -875,17 +876,29 @@
     },more=>more.append(el("p","予定 "+(diff===null?"未登録":plan+"台")+" ／ 累計入庫 "+actual+"台　見積額 "+amount(quoteAmount(deal.lines)),"sub")));
   }
   function inboundUpload(d,example) {
-    const picker=caption(input("file"),"入庫実績CSVを選ぶ");picker.accept=".csv,text/csv";
+    const picker=caption(input("file"),"入庫実績のExcelまたはCSVを選ぶ");
+    picker.accept=".xlsx,.csv,text/csv";
     const notice=el("p",undefined,"sub");notice.setAttribute("role","status");
-    const load=button("CSVを確認",async()=>{
+    const load=button("ファイルを読み込む",async()=>{
       const file=picker.files?.[0];
-      if (!file||file.size>2e6) {notice.textContent="2 MB以下のCSVを選んでください。";return;}
+      if(!file||!/\.(xlsx|csv)$/i.test(file.name)){
+        notice.textContent="入庫実績のExcel（.xlsx）またはCSVを選んでください。";return;
+      }
+      const isWorkbook=/\.xlsx$/i.test(file.name);
+      if(!isWorkbook&&file.size>2e6){notice.textContent="2 MB以下のCSVを選んでください。";return;}
       load.disabled=true;
-      try {receiptDraft=records(await file.text(),receiptColumns,receiptRequired);renderBuyback();}
-      catch(issue) {notice.textContent=issue.message;load.disabled=false;}
+      try {
+        if(isWorkbook){
+          await prepareWorkbook(file,"receipts");changeTab("excel");
+        } else {
+          receiptDraft=records(await file.text(),receiptColumns,receiptRequired);renderBuyback();
+        }
+      } catch(issue){notice.textContent=issue.message;load.disabled=false;}
     },"primary");
-    const section=box("入庫実績のCSV取り込み",container("bb-tools",
-      button("CSVひな形",()=>boardCsv.download("入庫実績-ひな形.csv",[receiptHeaders,example])),picker,load),notice);
+    const section=box("入庫実績の取り込み",
+      el("p","Excel（.xlsx）またはCSVを選び、入庫明細を確認します。","sub"),
+      container("bb-tools",picker,load,
+        button("CSVひな形",()=>boardCsv.download("入庫実績-ひな形.csv",[receiptHeaders,example]))),notice);
     if (!receiptDraft) return section;
     const errors=importReceipts(d,receiptDraft,true);
     const fromWorkbook=receiptDraft.some(row=>row.excelRow);
@@ -899,7 +912,7 @@
       const row=receiptDraft[issue.index];
       return [rowNumber(issue,row),row["顧客コード"],row["相談番号"],row["買取管理番号"]+" / "+row["明細番号"],issue.message,button("修正",()=>fix(issue,row))];
     })));
-    const commit=button(fromWorkbook?"確認済みの入庫実績を取り込む":"確認済みのCSVを取り込む",()=>{
+    const commit=button("確認済みの入庫実績を取り込む",()=>{
       try {
         const out=importReceipts(data(),receiptDraft);
         receiptDraft=null;
@@ -1390,6 +1403,13 @@
     活動内容:["内容","報告内容"]
   };
   function exampleExcel() {const link=el("a","架空データのExcelひな形");link.href="./demo-input.xlsx";link.download="demo-input.xlsx";return link;}
+  async function prepareWorkbook(file,kind) {
+    excelSource=await workbookTools.open(file);
+    excelType=kind;
+    excelSheet=excelSource.workbook.SheetNames[0];
+    excelHeader=1;
+    excelMap={};
+  }
   function workbookIntakePreview(section,workbook) {
     const {name,rows,ignored}=workbook;
     const useMemo=input("checkbox");
@@ -1425,7 +1445,7 @@
     const load=button("Excelを読み込む",async()=>{
       load.disabled=true;
       try{
-        excelSource=await workbookTools.open(file.files?.[0]);excelSheet=excelSource.workbook.SheetNames[0];excelHeader=1;excelMap={};renderBuyback();
+        await prepareWorkbook(file.files?.[0],excelType);renderBuyback();
       }catch(error){banner.textContent=error.message;load.disabled=false;}
     },"primary");
     const section=container("bb-stack",toolbar("Excel取込"),box("データの種類とファイル",container("bb-tools",kind,file,load,exampleExcel()),banner,
@@ -1475,7 +1495,7 @@
       const commit=button(excelType==="receipts"?"入庫の照合画面へ":"確認したデータを取り込む",()=>{
         try {
           if(excelType==="receipts"){
-            receiptDraft=records(csv,receiptHeaders,format.required);
+            receiptDraft=records(csv,receiptHeaders,format.required).map((row,index)=>({...row,excelRow:info.data[index].line}));
             excelSource=null;excelMap={};changeTab("intake");return;
           }
           const count=format.apply(data(),csv);
