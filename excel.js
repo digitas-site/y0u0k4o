@@ -57,6 +57,10 @@ const workbookTools = (() => {
       if(date) return [date[1],date[2].padStart(2,"0"),date[3].padStart(2,"0")].join("-");
     }
     if(kind==="number") return plain.replaceAll(",","");
+    if(kind==="time"&&typeof cell.v==="number"){
+      const date=source.xlsx.SSF.parse_date_code(cell.v);
+      if(date) return [date.H,date.M].map(value=>String(value).padStart(2,"0")).join(":");
+    }
     if(kind==="code") return String(cell.w??cell.v).trim();
     return plain;
   }
@@ -93,7 +97,9 @@ const workbookTools = (() => {
       const code=read(factoryColumn,"code").normalize("NFKC");
       rows.push({
         excelRow:row.line, "顧客コード":read("顧客コード","code"),
-        "相談番号":read("相談番号","code")||read("商談番号","code"),
+        machineCode:read("【入庫】機種コード","code"),maker:read("機種メーカー名"),
+        formUnits:Object.fromEntries(["本体","盤面","枠"].map((type,index)=>[type,/^\d+$/.test(parts[index])?Number(parts[index]):0])),
+        "商談番号":read("商談番号","code")||read("相談番号","code"),
         "買取管理番号":read("買取管理番号","code"), "明細番号":read("行番号","code"),
         "入庫日":read("入庫日","date"), "工場":factoryNames.get(code)??"", "機種名":read("機種名_漢字"),
         "台数":Number.isSafeInteger(units)?String(units):"",

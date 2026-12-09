@@ -85,7 +85,7 @@
     const requestedFor=token;
     const result=await request("state");
     if(requestedFor!==token) return;
-    if (!open && (pending || writing || needsRefresh || result.version===version)) return;
+    if (!open && (pending || writing || needsRefresh || result.version<=version)) return;
     version=result.version;team.user=result.user;team.profiles=result.profiles;
     board=result.state??{items:[],progress:true,reminders:true};
     upgrade(board.items);
@@ -165,8 +165,8 @@
     accountDialog.replaceChildren(heading,detail,feedback,actions);
     accountDialog.showModal();
   }
-  let rosterBody;
-  async function heartbeat() {
+  let rosterBody,refreshingOnHeartbeat=false;
+  async function heartbeat(checkForUpdates=false) {
     if(!team.user) return;
     const requestedFor=token;
     try{
@@ -179,6 +179,14 @@
             person.active?"pill done":"pill"));
           return entry;
         }));
+      }
+      if(checkForUpdates&&!refreshingOnHeartbeat&&!writing&&!pending&&!needsRefresh&&
+        !document.querySelector("dialog[open], .bb-migration[open]")){
+        const changed=supabase&&Number.isInteger(result.version)?result.version>version:!supabase||lastSaved.length<500000;
+        if(changed){
+          refreshingOnHeartbeat=true;
+          try{await refresh();}finally{refreshingOnHeartbeat=false;}
+        }
       }
     }catch(error){
       if(requestedFor!==token) return;
@@ -332,10 +340,8 @@
   }
   setInterval(()=>{
     if(!team.user||document.hidden)return;
-    void heartbeat();
-    if(writing||pending||needsRefresh||document.querySelector("dialog[open]"))return;
-    refresh().catch(error=>clearStatus(error.message));
+    void heartbeat(true);
   },15000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden) void heartbeat();});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden) void heartbeat(true);});
   addEventListener("beforeunload",event=>{if(pending||writing){event.preventDefault();event.returnValue="";}});
 })();

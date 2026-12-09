@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>案件管理ボード</title>
+<script src="./team-config.js"></script>
 <style>
 :root{font-family:"Noto Sans JP",system-ui,sans-serif;color:#172a3b;background:#f4f7fb;--line:#dce5ee;--muted:#4c6075;--blue:#1748b0;--green:#147354;--red:#a32b38}*{box-sizing:border-box}body{margin:0}header{background:#10263e;color:#fff}header div,main{max-width:1232px;margin:auto;padding:0 32px}header div{height:60px;display:flex;align-items:center;gap:12px;font-weight:750}.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#315cc8}.mark svg{width:19px}header small{margin-left:auto;color:#dce7f6;font-weight:500}main{padding-top:32px;padding-bottom:32px}h1,h2,p{margin:0}h1{font-size:2rem;letter-spacing:.02em}h2{font-size:1.15rem}.top,.tools,.sectionhead,.foot,.key{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top,.sectionhead,.foot{justify-content:space-between}.top{margin-bottom:20px}.sub{color:var(--muted);margin-top:5px;font-size:.9rem}button,input,select,textarea{font:inherit}button,select{cursor:pointer}button,input,select,textarea{border:1px solid #bdccd9;border-radius:8px;padding:8px 12px;background:white;color:inherit}button:hover{background:#edf3ff}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #618bff;outline-offset:2px}.primary{background:var(--blue);color:white;border-color:var(--blue);font-weight:700}.primary:hover{background:#10388e}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}.box,.metric{background:white;border:1px solid var(--line);border-radius:13px}.metric{padding:14px 18px;text-align:left;font-size:.9rem;color:var(--muted)}.metric strong{display:block;font-size:1.8rem;color:#172a3b;margin-top:3px}.metric[aria-pressed=true]{border-color:#4f73ca;background:#eff4ff}.metric.late strong{color:var(--red)}.pair{display:grid;grid-template-columns:1fr 1.15fr;gap:14px;margin-bottom:16px}.pair.single{grid-template-columns:1fr}.panel{padding:16px 18px}.rate{font-size:1.65rem;font-weight:800;color:var(--green)}.bar{height:13px;background:#e1e9f2;border-radius:30px;overflow:hidden;margin:9px 0 10px}.bar span{display:block;height:100%;background:var(--green)}.key{font-size:.875rem;color:var(--muted)}.key b{color:#172a3b}.reminders{display:grid;gap:5px;margin-top:8px}.reminders button{width:100%;display:flex;gap:9px;align-items:center;border:0;background:#f4f7fb;text-align:left;padding:5px 8px;font-size:.875rem}.reminders button:hover{background:#e8effb}.reminders time{margin-left:auto;white-space:nowrap;color:var(--muted)}.pill{display:inline-block;white-space:nowrap;padding:3px 8px;border-radius:6px;font-weight:700;font-size:.875rem}.over{background:#fce9ec;color:#8b2532}.today{background:#ffebd4;color:#7a4100}.soon{background:#fff3d1;color:#6c4d00}.done{background:#e0f3eb;color:#125f48}.open{background:#e8efff;color:#214b9c}.listhead{padding:14px 18px}.tools input{width: min(215px,100%)}.tools>*{font-size:.875rem}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:815px;font-size:.9rem}th,td{padding:10px 14px;border-top:1px solid var(--line);text-align:left}th{background:#f6f8fc;color:var(--muted);white-space:nowrap}td:first-child{width:20%}td:nth-child(2){width:29%;overflow-wrap:anywhere;white-space:pre-wrap}td time{white-space:nowrap}.link{border:0;padding:0;background:none;color:#1646a7;font-weight:700;text-align:left;overflow-wrap:anywhere}.quick{font-size:.875rem;white-space:nowrap;padding:5px 8px}td .pill{margin-bottom:2px}.foot{padding-top:12px;color:var(--muted);font-size:.875rem}details{position:relative}summary{cursor:pointer;font-size:.875rem}details div{display:grid;gap:8px;position:absolute;right:0;z-index:2;background:white;border:1px solid var(--line);padding:12px;width:185px;border-radius:8px;box-shadow:0 5px 16px #172a3b20}dialog{width:min(500px,calc(100% - 24px));border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit}dialog::backdrop{background:#10263e75}form{display:grid;gap:12px}form label{display:grid;gap:4px;font-weight:650}textarea{min-height:90px;resize:vertical}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}@media(max-width:760px){header div,main{padding-left:14px;padding-right:14px}.pair{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.tools input{width:100%}.tools{width:100%}.listhead{align-items:flex-start}}
 header div{max-width:1500px}.shell{max-width:1500px;margin:auto;display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100vh - 60px)}.sidebar{background:#fff;border-right:1px solid var(--line);padding:29px 14px}.sidebar nav{display:grid;gap:8px;position:sticky;top:20px}.sidebar button{text-align:left;padding:11px 12px;border-color:transparent;color:#364d65;font-weight:650}.sidebar button[aria-current=page]{background:#eaf0ff;color:#1748b0;border-color:#cfddff}.sidebar .nav-icon{display:inline-block;width:24px;color:#1748b0}.shell main{width:100%;min-width:0}.row-actions{display:flex;gap:5px;flex-wrap:wrap}.company{display:block;font-size:.875rem;font-weight:750;margin-bottom:3px}.chart{margin-top:14px;padding:18px}.chart-tools{margin-top:10px}.chart-scroll{overflow:auto;margin-top:14px}.gantt{min-width:690px}.gantt-row{display:grid;grid-template-columns:215px 1fr;align-items:center;border-top:1px solid var(--line);min-height:48px}.gantt-title{font-size:.875rem;padding:7px;overflow-wrap:anywhere}.gantt-axis{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;text-align:center;font-size:.78rem}.gantt-track{position:relative;height:39px;background:repeating-linear-gradient(to right,#dce5ee 0 1px,transparent 1px calc(100% / var(--days)));margin:4px 0}.gantt-track .daymark{position:absolute;top:0;bottom:0;background:#dce8ff}.gantt-bar{position:absolute;top:7px;min-width:6px;height:25px;padding:0;border:1px solid #315fbe;border-radius:5px;background:#5380dd;animation:appear .35s ease-out;transform-origin:left}.gantt-bar.done{background:#258368;border-color:#258368}.gantt-bar.over{background:#be5260;border-color:#be5260}.gantt-bar:hover{filter:brightness(.85)}.gantt-axis .selected-day{font-weight:850;background:#eaf0ff;color:var(--blue)}.progress-row{display:grid;grid-template-columns:minmax(110px,220px) 1fr minmax(132px,auto);align-items:center;gap:12px;width:100%;margin-top:10px;text-align:left}.company-track{height:12px;border-radius:20px;background:#e1e9f2;overflow:hidden}.company-track i{display:block;height:100%;background:#258368;animation:appear .4s ease-out;transform-origin:left}.history{background:#f4f7fb;border:1px solid var(--line);border-radius:8px;padding:10px}.history h3{font-size:.95rem;margin:0 0 6px}.history ul{max-height:170px;overflow:auto;margin:0;padding:0;list-style:none}.history li{border-top:1px solid var(--line);padding:6px 0;font-size:.875rem;white-space:pre-wrap;overflow-wrap:anywhere}.history time{display:block;color:var(--muted);font-size:.8rem}dialog{max-height:calc(100dvh - 24px);overflow:auto}@keyframes appear{from{transform:scaleX(0)}}@media(prefers-reduced-motion:reduce){.gantt-bar,.company-track i{animation:none}}@media(max-width:850px){.shell{grid-template-columns:150px minmax(0,1fr)}.sidebar{padding:20px 7px}.sidebar button{padding:8px 6px}}@media(max-width:600px){.shell{display:block}.sidebar{padding:6px 10px;border-right:0;border-bottom:1px solid var(--line)}.sidebar nav{display:flex;flex-wrap:wrap;gap:2px}.sidebar button{font-size:.85rem}.sidebar .nav-icon{display:none}.progress-row{grid-template-columns:1fr 1fr}.progress-row small{grid-column:1/-1}}
 #case-list{margin-top:14px}#rows .company-row th{background:#eaf0f8;color:#193957;padding:9px 14px}#rows td:first-child{padding-left:25px}#rows .company-row small{font-size:.82rem;font-weight:500;color:#455e79;margin-left:12px}</style>
 <link rel="stylesheet" href="./agent.css">
 <link rel="stylesheet" href="./crm.css">
-<link rel="stylesheet" href="./buyback.css">
+<link rel="stylesheet" href="./buyback.css?v=geniee-1">
 <style>
 html{scrollbar-gutter:stable}
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
@@ -17,18 +18,70 @@ html{scrollbar-gutter:stable}
 .top .tools{justify-content:flex-end;min-height:42px}
 #crm-tabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:4px 4px 7px 2px;margin-left:-2px}
 #crm-tabs button{flex:0 0 auto;white-space:nowrap;transition:background-color .16s,border-color .16s,color .16s}
-.sidebar button{transition:background-color .16s,border-color .16s,color .16s}
+.sidebar button{position:relative;transition:background-color .16s,border-color .16s,color .16s}
+.sidebar button[data-view]::before{
+  content:"";
+  position:absolute;
+  top:8px;
+  bottom:8px;
+  left:2px;
+  width:3px;
+  background:#1748b0;
+  border-radius:3px;
+  opacity:0;
+  transform:translateX(-4px) scaleY(.45);
+  transition:transform .22s cubic-bezier(.2,.7,.3,1),opacity .16s ease;
+  pointer-events:none;
+}
+.sidebar button[aria-current=page]::before{opacity:1;transform:translateX(0) scaleY(1)}
+.sidebar .mission-nav[aria-current=page]::before{background:#c4d8ff}
+.sidebar .mission-nav{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  min-height:44px;
+  padding:8px 9px;
+  margin-bottom:4px;
+  border:1px solid #1748b0;
+  border-radius:8px;
+  background:#f1f6ff;
+  color:#1748b0;
+  font-size:.875rem;
+  line-height:1.3;
+  white-space:nowrap;
+}
+.sidebar .mission-nav:hover{background:#e4edff;border-color:#123d99}
+.sidebar .mission-nav[aria-current=page]{background:#0d2f78;border-color:#0d2f78;color:#fff;box-shadow:inset 0 0 0 2px #a4bfff}
+.sidebar .mission-icon{
+  display:grid;
+  place-items:center;
+  flex:0 0 17px;
+  height:17px;
+  border-radius:4px;
+  background:#3c6ac629;
+  color:inherit;
+}
+.sidebar .mission-nav[aria-current=page] .mission-icon{background:#ffffff35}
+@media (601px <= width <= 850px){
+  .sidebar .mission-nav{padding-inline:4px;font-size:.8125rem}
+  .sidebar .mission-icon{display:none}
+}
+@media(max-width:600px){
+  .sidebar .mission-nav{flex:0 0 100%}
+}
 @media(max-width:1220px){
   .top{grid-template-columns:1fr;gap:4px}
   .top .tools{justify-content:flex-start}
   .top h1{font-size:clamp(1.15rem,3.1vw,2rem);min-height:2.5em}
 }
 @media(prefers-reduced-motion:reduce){
-  #crm-tabs button,.sidebar button{transition:none}
+  #crm-tabs button,.sidebar button,.sidebar button[data-view]::before{transition:none}
 }
 </style>
 <header><div><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg></span>案件管理ボード<small>クライアント向けデモ</small></div></header>
-<div class="shell" inert><aside class="sidebar"><nav aria-label="画面切り替え">
+<div class="shell"><aside class="sidebar"><nav aria-label="画面切り替え">
+<button type="button" class="mission-nav" data-view="mission"><span class="mission-icon" aria-hidden="true">✓</span><span>あなたのミッション</span></button>
 <button data-view="dashboard" aria-current="page"><span class="nav-icon" aria-hidden="true">▦</span>ダッシュボード</button>
 <button data-view="crm"><span class="nav-icon" aria-hidden="true">▥</span>営業管理</button>
 <button data-view="buyback"><span class="nav-icon" aria-hidden="true">▧</span>買取・入庫管理</button>
@@ -38,6 +91,10 @@ html{scrollbar-gutter:stable}
 </nav></aside><main>
   <div class="top"><div><h1 id="view-title">案件ダッシュボード</h1><p class="sub" id="date"></p></div><div class="tools" style="width:auto"><details id="display-options"><summary>表示設定</summary><div><label><input type="checkbox" id="show-progress" checked> 進捗グラフ</label><label><input type="checkbox" id="show-reminders" checked> 期限リマインド</label></div></details><button class="primary" id="add">＋ 案件を登録</button></div></div>
   <div id="view-content">
+  <section id="mission-view" hidden aria-labelledby="view-title">
+    <div id="mission-content"></div>
+    <p id="mission-notice" class="sub" role="status"></p>
+  </section>
   <div id="dashboard"><div class="metrics" id="metrics" aria-label="案件を状態で絞り込む"></div>
   <div class="pair" id="panels">
     <section class="box panel" id="progress"><div class="sectionhead"><h2>全案件の進捗</h2><strong class="rate" id="rate"></strong></div><div class="bar" aria-hidden="true"><span id="fill"></span></div><div class="key" id="legend"></div></section>
@@ -55,12 +112,11 @@ html{scrollbar-gutter:stable}
     <div class="bb-tools bb-role"><label for="buyback-role">表示を試す</label><select id="buyback-role"><option value="sales">営業・営業事務</option><option value="factory">工場事務（閲覧のみ）</option></select></div>
     <nav id="buyback-tabs" aria-label="買取業務メニュー">
       <button data-buyback="pipeline" aria-pressed="true">買取ボード</button>
-      <button data-buyback="customers">顧客マスター</button>
-      <button data-buyback="corporations">法人マスター</button><button data-buyback="masters">Excel・CSV取込</button>
+      <button data-buyback="customers">顧客マスター</button><button data-buyback="corporations">法人マスター</button>
       <button data-buyback="prices">月別単価</button>
       <button data-buyback="intake">入庫・支払照合</button>
       <button data-buyback="transport">運送依頼</button>
-      <button data-buyback="reports">レポート</button><button data-buyback="notices">通知</button><button data-buyback="settings">設定</button>
+      <button data-buyback="reports">レポート</button><button data-buyback="search">データ検索</button><button data-buyback="work">マイタスク</button><button data-buyback="competition">競合情報</button><button data-buyback="excel">Excel取込</button><button data-buyback="notices">通知</button><button data-buyback="settings">設定</button>
     </nav>
     <div id="buyback-content"></div>
     <p id="buyback-notice" role="status"></p>
@@ -103,7 +159,7 @@ html{scrollbar-gutter:stable}
   <section class="box" id="case-list" aria-labelledby="list-title"><div class="sectionhead listhead"><div><h2 id="list-title">案件一覧</h2><p class="sub" id="count"></p></div><div class="tools"><input type="search" id="search" aria-label="企業名・案件名・内容を検索" placeholder="企業名・案件名・内容を検索"><select id="company-filter" aria-label="企業で絞り込み"></select><select id="filter" aria-label="状態で絞り込み"><option value="all">すべての状態</option><option value="open">未完了</option><option value="done">完了</option><option value="over">期限超過</option></select><select id="sort" aria-label="並び順"><option value="due">期限が近い順</option><option value="new">入力日が新しい順</option><option value="updated">更新が新しい順</option></select></div></div>
   <div class="scroll" tabindex="0" role="region" aria-label="案件一覧の表"><table><thead><tr><th scope="col">案件名</th><th scope="col">内容</th><th scope="col">入力日</th><th scope="col">期限</th><th scope="col">状態</th><th scope="col">操作</th></tr></thead><tbody id="rows"></tbody></table></div></section>
   </div>
-  <div class="foot"><span id="storage-note">ブラウザ内データを読み込み中…</span><span id="notice" role="status"></span></div>
+  <div class="foot"><span id="storage-note">デモの変更内容はこのブラウザに保存されます。</span><span id="notice" role="status"></span></div>
 </main></div>
 <section id="buyback-print" hidden aria-label="運送依頼書"></section>
 <dialog id="buyback-editor" aria-labelledby="buyback-dialog-title"><form id="buyback-form"></form></dialog>
@@ -136,6 +192,7 @@ function sampleData(day) {
     id:"sample-"+index,name,description,created:shift(day,created),deadline:shift(day,deadline),done,company:sampleCompanies[index % sampleCompanies.length],history:[],updated:Date.parse(shift(day,created))
   }));
 }
+const teamLaunch=Boolean(window.demoTeamConfig?.enabled && (window.demoTeamConfig.defaultTeam || new URLSearchParams(location.search).get("team")==="1"));
 let board;
 let day = currentDay();
 let editing = null;
@@ -143,8 +200,9 @@ let view = "dashboard";
 let rangeStart = shift(day,-7);
 let crmRefresh = () => {};
 let buybackRefresh = () => {};
+let missionRefresh = () => {};
 let boardCsv;
-const views = {buyback:"買取・入庫管理",crm:"営業管理",dashboard:"案件ダッシュボード",gantt:"ガントチャート",check:"進捗チェック",jarvis:"音声でエージェントに指示（ジャービス）"};
+const views = {mission:"あなたのミッション",buyback:"買取・入庫管理",crm:"営業管理",dashboard:"案件ダッシュボード",gantt:"ガントチャート",check:"進捗チェック",jarvis:"音声でエージェントに指示（ジャービス）"};
 const stamp = new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",dateStyle:"short",timeStyle:"short"});
 function upgrade(items) {
   for (const item of items) {
@@ -152,39 +210,48 @@ function upgrade(items) {
     item.history ??= [];
   }
 }
-try { board = JSON.parse(localStorage.getItem(key)); } catch {}
+if(!teamLaunch) {try { board = JSON.parse(localStorage.getItem(key)); } catch {}}
 if (!Array.isArray(board?.items)) board = {items:sampleData(day), progress:true, reminders:true};
+let boardDB,startingLocal=!teamLaunch,localSave=Promise.resolve();
+function localBoardStore(mode,operation) {
+  return new Promise((resolve,reject)=>{
+    const transaction=boardDB.transaction("state",mode);
+    const request=operation(transaction.objectStore("state"));
+    transaction.oncomplete=()=>resolve(request.result);
+    transaction.onabort=()=>reject(transaction.error);
+    transaction.onerror=()=>reject(transaction.error);
+  });
+}
+async function loadLocalBoard() {
+  const shell=document.querySelector(".shell");
+  shell.inert=true;
+  try {
+    boardDB=await new Promise((resolve,reject)=>{
+      const request=indexedDB.open("digitas-y0u0k4o-board",1);
+      request.onupgradeneeded=()=>request.result.createObjectStore("state");
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+      request.onblocked=()=>reject(new Error("別のタブが保存領域を使用しています。"));
+    });
+    const stored=await localBoardStore("readonly",store=>store.get(key));
+    if(Array.isArray(stored?.items)){board=stored;upgrade(board.items);}
+  } catch {boardDB=null;}
+  finally {startingLocal=false;shell.inert=false;render();persist();}
+}
+function persist() {
+  if (window.teamStore?.persist(board) || teamLaunch || startingLocal) return;
+  if(boardDB){
+    const snapshot=structuredClone(board);
+    localSave=localSave.catch(()=>{}).then(()=>localBoardStore("readwrite",store=>store.put(snapshot,key)));
+    localSave.then(()=>$("storage-note").textContent="このブラウザに保存済み（IndexedDB）。実データは共有されません。",
+      ()=>$("storage-note").textContent="保存できませんでした。ブラウザの保存設定と空き容量を確認してください。");
+    return;
+  }
+  try { localStorage.setItem(key,JSON.stringify(board)); }
+  catch { $("storage-note").textContent = "保存領域にアクセスできないため、変更は画面を開いている間だけ保持されます。"; }
+}
 upgrade(board.items);
-let boardDB=null, boardReady=false, boardSaveQueue=Promise.resolve();
-const storageLabel=message=>$("storage-note").textContent=message;
-function openBoardDB(){return new Promise((resolve,reject)=>{
-  const request=indexedDB.open("digitas-y0u0k4o-board",1);
-  request.onupgradeneeded=()=>request.result.createObjectStore("state");
-  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error("他のタブを閉じてください。"));
-});}
-function loadBoard(){return new Promise((resolve,reject)=>{const request=boardDB.transaction("state","readonly").objectStore("state").get(key);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
-function writeBoard(snapshot){return new Promise((resolve,reject)=>{
-  if(!boardDB){reject(Error("IndexedDBを利用できません。"));return;}
-  try{const tx=boardDB.transaction("state","readwrite");tx.objectStore("state").put(snapshot,key);tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error("保存できませんでした。"));}catch(e){reject(e);}
-});}
-function persistSnapshot(value){
-  const snapshot=structuredClone(value);
-  const job=boardSaveQueue.catch(()=>{}).then(()=>writeBoard(snapshot));boardSaveQueue=job;
-  job.then(()=>storageLabel("このブラウザに保存済み（IndexedDB）。実データは共有されません。"),()=>storageLabel("保存できませんでした。ブラウザの保存設定・空き容量を確認してください。"));
-  return job;
-}
-function persist(){
-  if(!boardReady)return Promise.resolve();
-  if(boardDB){const job=persistSnapshot(board);job.catch(()=>{});return job;}
-  try{localStorage.setItem(key,JSON.stringify(board));storageLabel("旧保存方式（容量制限あり）。Excel取込は利用できません。");}catch{storageLabel("保存できないため、変更は画面を開いている間だけ保持されます。");}
-  return Promise.resolve();
-}
-async function bootBoard(){
-  try{boardDB=await openBoardDB();const stored=await loadBoard();if(Array.isArray(stored?.items)){board=stored;upgrade(board.items);}else await writeBoard(board);
-    storageLabel("このブラウザに保存済み（IndexedDB）。実データは共有されません。");
-  }catch(e){boardDB=null;storageLabel("IndexedDBを利用できません。Excel取込は無効です。");}
-  boardReady=true;render();document.querySelector(".shell").inert=false;
-}
+persist();
 function el(tag, value, className) {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
@@ -421,6 +488,7 @@ function render() {
   if (view==="check") renderProgressCheck();
   if (view==="crm") crmRefresh();
   if (view==="buyback") buybackRefresh();
+  if (view==="mission") missionRefresh();
   for (const section of ["progress","reminders"]) {
     $("show-"+section).checked = board[section];
     $(section).hidden = !board[section];
@@ -453,8 +521,10 @@ for (const button of document.querySelectorAll("[data-view]")) button.onclick = 
   $("jarvis-view").hidden = view!=="jarvis";
   $("crm-view").hidden = view!=="crm";
   $("buyback-view").hidden = view!=="buyback";
-  $("case-list").hidden = ["gantt","crm","buyback"].includes(view);
-  $("add").hidden = ["crm","buyback"].includes(view);
+  $("mission-view").hidden = view!=="mission";
+  if (view==="mission") $("mission-notice").textContent="";
+  $("case-list").hidden = ["gantt","crm","buyback","mission"].includes(view);
+  $("add").hidden = ["crm","buyback","mission"].includes(view);
   render();
   window.scrollTo?.({top:0,behavior:"instant"});
   revealContent($("view-content"));
@@ -530,14 +600,22 @@ function refreshDate() { if (day !== currentDay()) render(); }
 setInterval(refreshDate, 15000);
 document.addEventListener("visibilitychange",refreshDate);
 window.addEventListener("storage",event => {
-  if (boardDB || event.key !== key || !event.newValue) return;
-  try {const next=JSON.parse(event.newValue);if(Array.isArray(next?.items)){upgrade(next.items);board=next;render();}} catch {}
+  if(teamLaunch||boardDB||startingLocal) return;
+  if (event.key !== key || !event.newValue) return;
+  try {
+    const next = JSON.parse(event.newValue);
+    if (Array.isArray(next?.items)) { upgrade(next.items); board = next; render(); }
+  } catch {}
 });
-window.addEventListener("DOMContentLoaded",bootBoard,{once:true});
+render();
+if(!teamLaunch) addEventListener("DOMContentLoaded",loadLocalBoard,{once:true});
 </script>
 <script src="./voice.js"></script>
 <script src="./crm.js"></script>
-<script src="./master-import.js"></script>
-<script src="./buyback.js"></script>
+<script src="./excel.js?v=geniee-1"></script>
+<script src="./geniee-import.js?v=geniee-1"></script>
+<script src="./buyback.js?v=geniee-1"></script>
+<script src="./team-supabase.js"></script>
+<script src="./team.js?v=geniee-1"></script>
 <script src="./agent-visual.js"></script>
 </html>
