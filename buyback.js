@@ -134,6 +134,73 @@
     return node;
   }
   function input(type,value="") {const node=el("input");node.type=type;node.value=value??"";return node;}
+  function choiceMenu(field,label,choose,toggle) {
+    const menu=el("div",undefined,"bb-choice-menu");
+    menu.id="bb-choice-"+uid();
+    menu.setAttribute("role","listbox");
+    caption(menu,label);
+    field.setAttribute("aria-autocomplete","list");
+    field.setAttribute("aria-controls",menu.id);
+    toggle?.setAttribute("aria-controls",menu.id);
+    let options=[],active=-1;
+    function expanded(value) {
+      menu.hidden=!value;
+      if(field.getAttribute("role")==="combobox") field.setAttribute("aria-expanded",String(value));
+      toggle?.setAttribute("aria-expanded",String(value));
+    }
+    function close() {
+      expanded(false);
+      field.removeAttribute("aria-activedescendant");
+    }
+    function show(entries,hint="") {
+      active=-1;
+      field.removeAttribute("aria-activedescendant");
+      options=entries.map((entry,index)=>{
+        const option=button(entry.label,()=>pick(entry),"bb-choice");
+        option.id=menu.id+"-"+index;
+        option.tabIndex=-1;
+        option.setAttribute("role","option");
+        option.setAttribute("aria-selected","false");
+        option.onpointerdown=event=>event.preventDefault();
+        if(entry.detail) option.append(el("small",entry.detail));
+        return option;
+      });
+      menu.replaceChildren(...options,...(hint?[el("p",hint,"bb-choice-hint")]:[]));
+      const fieldBox=field.getBoundingClientRect();
+      const dialogBox=field.closest("dialog")?.getBoundingClientRect();
+      const below=Math.min(innerHeight,dialogBox?.bottom??innerHeight)-fieldBox.bottom-9;
+      const above=fieldBox.top-Math.max(0,dialogBox?.top??0)-9;
+      const preferAbove=below<190&&above>below;
+      menu.toggleAttribute("data-above",preferAbove);
+      menu.style.setProperty("--bb-choice-room",Math.max(72,preferAbove?above:below)+"px");
+      menu.scrollTop=0;
+      expanded(true);
+    }
+    function pick(entry) {choose(entry);close();}
+    field.addEventListener("blur",close);
+    field.addEventListener("keydown",event=>{
+      if(menu.hidden||event.isComposing||event.keyCode===229) return;
+      if(event.key==="Escape"){
+        event.preventDefault();event.stopPropagation();close();return;
+      }
+      if(!options.length) return;
+      if(event.key==="Enter"){
+        event.preventDefault();options[Math.max(active,0)].click();return;
+      }
+      if(event.key!=="ArrowDown"&&event.key!=="ArrowUp") return;
+      event.preventDefault();
+      if(active>=0) options[active].setAttribute("aria-selected","false");
+      const step=event.key==="ArrowDown"?1:-1;
+      active=active<0?(step===1?0:options.length-1):(active+step+options.length)%options.length;
+      const next=options[active];
+      next.setAttribute("aria-selected","true");
+      field.setAttribute("aria-activedescendant",next.id);
+      if(next.offsetTop<menu.scrollTop) menu.scrollTop=next.offsetTop;
+      if(next.offsetTop+next.offsetHeight>menu.scrollTop+menu.clientHeight) menu.scrollTop=next.offsetTop+next.offsetHeight-menu.clientHeight;
+    });
+    close();
+    return {menu,show,close};
+  }
   const opts = list => list.map(x=>[x,x]);
   const customers = d => d.customers.map(x=>[x.id,x.code+"　"+x.name]);
   const cases = d => d.cases.map(x=>[x.id,x.no+"　"+x.title]);
@@ -286,39 +353,86 @@
     form.onsubmit=event=>event.preventDefault();
     if (!dialog.open) dialog.showModal();
   }
+  const mentionStart=/(?<![\w.+@＠-])[@＠]/gu;
+  const mentionKey=value=>value.normalize("NFKC").toLowerCase();
+  function mentionPeople() {
+    const byName=new Map();
+    for(const person of profiles()){
+      const label=text(person.label);
+      const key=mentionKey(label);
+      if(key) byName.set(key,byName.has(key)?null:{id:person.id,label,key});
+    }
+    return [...byName.values()].filter(Boolean).sort((a,b)=>b.key.length-a.key.length);
+  }
+  function mentionedIds(message, people) {
+    const value=mentionKey(message);
+    const ids=new Set();
+    for(const match of value.matchAll(mentionStart)){
+      const tail=value.slice(match.index+1);
+      const person=people.find(({key})=>tail.startsWith(key)&&(!tail[key.length]||/[\s\p{P}]/u.test(tail[key.length])));
+      if(person) ids.add(person.id);
+    }
+    return [...ids];
+  }
   function discussion(d,record) {
     const panel=container("bb-stack",el("h3","商談チャット"));
     panel.id="bb-case-chat";
     const user=team();
     const posts=[...(record.chat??[])].sort((a,b)=>a.at.localeCompare(b.at));
     const feed=container("bb-chat");
-    feed.append(...posts.map(post=>container("bb-chat-item",
-      el("strong",post.author),el("time",displayTime(post.at),"sub"),
-      el("p",post.message,"bb-wrap"),
-      ...(post.mentions?.length?[el("p",post.mentions.map(id=>"@"+assignee(id)).join("　"),"sub")]:[]))));
+    const people=mentionPeople();
+    feed.append(...posts.map(post=>{
+      const inline=mentionedIds(post.message,people);
+      const separate=(post.mentions??[]).filter(id=>!inline.includes(id));
+      return container("bb-chat-item",el("strong",post.author),el("time",displayTime(post.at),"sub"),
+        el("p",post.message,"bb-wrap"),
+        ...(separate.length?[el("p",separate.map(id=>"@"+assignee(id)).join("　"),"sub")]:[]));
+    }));
     if(!posts.length) feed.append(el("p","メッセージはまだありません。","sub"));
     panel.append(feed);
     if(!user||role==="factory") return panel;
     const message=caption(el("textarea"),"チャットメッセージ");
     message.maxLength=2000;message.placeholder="メッセージを入力";
-    const mentions=container("bb-tools");
-    const choices=profiles().filter(person=>person.id!==user.id).map(person=>{
-      const flag=input("checkbox");
-      const label=el("label","@"+person.label,"bb-check");label.prepend(flag);mentions.append(label);
-      return [person.id,flag];
-    });
+    const available=people.filter(person=>person.id!==user.id);
     const status=el("p",undefined,"sub");status.setAttribute("role","status");
+    let mentionAt=-1;
+    const choices=choiceMenu(message,"メンション候補",({person})=>{
+      const token="@"+person.label+" ";
+      if(message.value.length-message.selectionEnd+mentionAt+token.length>message.maxLength){
+        status.textContent="メンションを含めて2,000文字以内にしてください。";return;
+      }
+      message.setRangeText(token,mentionAt,message.selectionEnd,"end");
+      message.focus();
+      status.textContent="";
+    });
+    function updateMentions() {
+      const before=message.value.slice(0,message.selectionStart);
+      const trigger=[...before.matchAll(mentionStart)].at(-1);
+      if(!trigger){choices.close();return;}
+      mentionAt=trigger.index;
+      const query=before.slice(mentionAt+1);
+      if(/[@＠\r\n]/u.test(query)||query.length>80){choices.close();return;}
+      const key=mentionKey(query.trimStart());
+      const candidates=available.filter(person=>person.key.includes(key))
+        .sort((a,b)=>Number(b.key.startsWith(key))-Number(a.key.startsWith(key))||a.label.localeCompare(b.label,"ja"));
+      if(!candidates.length&&/\s/u.test(key)){choices.close();return;}
+      choices.show(candidates.map(person=>({label:"@"+person.label,person})),candidates.length?"":"一致するユーザーがいません。");
+    }
+    message.addEventListener("input",event=>{if(!event.isComposing) updateMentions();});
+    message.addEventListener("compositionend",updateMentions);
+    message.addEventListener("click",updateMentions);
     const send=button("チャットを送信",()=>{
       const row=consultation(data(),record.id);
       if(!row||team()?.id!==user.id) return;
       if(!text(message.value)){status.textContent="メッセージを入力してください。";return;}
       row.chat ??= [];
       row.chat.push({id:uid(),author:user.label,authorId:user.id,at:new Date().toISOString(),
-        message:text(message.value),mentions:choices.filter(([,flag])=>flag.checked).map(([id])=>id),readBy:[user.id]});
+        message:text(message.value),mentions:mentionedIds(message.value,available),readBy:[user.id]});
       save("チャットを送信しました。");
       openCase(data(),row,"bb-case-chat");
     },"primary");
-    panel.append(message,el("p","メンションする担当者（任意）","sub"),mentions,container("bb-tools",send),status);
+    panel.append(container("bb-chat-compose bb-choice-anchor",message,choices.menu),
+      el("p","@ を入力して、通知するユーザーを選べます。","sub"),container("bb-tools",send),status);
     return panel;
   }
   function caseTimeline(d,record) {
@@ -490,6 +604,68 @@
     do{no="B-"+d.next++;}while(unavailable.has(normalized(no)));
     return no;
   }
+  function machineCatalog(d) {
+    const entries=new Map();
+    for(const {name,code,maker} of d.machines){
+      const key=normalized(name);
+      if(!key) continue;
+      const current=entries.get(key)??{label:text(name),details:new Set()};
+      for(const value of [code,maker].map(text).filter(Boolean)) current.details.add(value);
+      entries.set(key,current);
+    }
+    for(const {lines} of d.cases){
+      for(const {item} of lines){
+        const key=normalized(item);
+        if(key&&!entries.has(key)) entries.set(key,{label:text(item),details:new Set()});
+      }
+    }
+    return [...entries.values()].map(({label,details})=>{
+      const detail=[...details].join(" ／ ");
+      return {label,detail,key:normalized(label),search:normalized(label+" "+detail)};
+    }).sort((a,b)=>a.label.localeCompare(b.label,"ja",{numeric:true}));
+  }
+  function machinePicker(field,catalog,onPick) {
+    const label=field.parentElement;
+    field.id="bb-machine-"+uid();
+    label.htmlFor=field.id;
+    field.placeholder="機種名・機種コードで検索";
+    field.autocomplete="off";
+    field.setAttribute("role","combobox");
+    const toggle=caption(el("button",undefined,"bb-machine-toggle"),"機種候補を開く");
+    toggle.type="button";
+    const options=choiceMenu(field,"機種候補",({label})=>{
+      field.value=label;
+      field.dispatchEvent(new Event("change",{bubbles:true}));
+      onPick();
+      field.focus();
+    },toggle);
+    const row=container("bb-choice-anchor",container("bb-machine-input",field,toggle),options.menu);
+    const wrap=container("bb-machine-field");
+    label.replaceWith(wrap);
+    wrap.append(label,row);
+    function show(query) {
+      const key=normalized(query);
+      const words=key.split(/\s+/u).filter(Boolean);
+      const matches=catalog.filter(machine=>words.every(word=>machine.search.includes(word)));
+      if(key) matches.sort((a,b)=>Number(b.key.startsWith(key))-Number(a.key.startsWith(key)));
+      const hint=!matches.length?"候補がありません。入力した機種名を使えます。":
+        matches.length>30?number.format(matches.length)+"件中30件。入力して絞り込めます。":"";
+      options.show(matches.slice(0,30),hint);
+    }
+    field.addEventListener("input",event=>{if(!event.isComposing) show(field.value);});
+    field.addEventListener("compositionend",()=>show(field.value));
+    field.addEventListener("click",()=>show(field.value));
+    field.addEventListener("keydown",event=>{
+      if(event.key==="ArrowDown"&&options.menu.hidden&&!event.isComposing){
+        event.preventDefault();show(field.value);
+      }
+    });
+    toggle.onpointerdown=event=>event.preventDefault();
+    toggle.onclick=()=>{
+      if(!options.menu.hidden){options.close();return;}
+      field.focus();field.select();show("");
+    };
+  }
   function editCase(d,record={},forCustomer="",copy=false) {
     if (role==="factory") {if(record.id) viewCase(d,record);return;}
     if (!d.customers.length) {editCustomer(d);return;}
@@ -576,9 +752,7 @@
       const totals=el("p");
       const byForm=el("p",undefined,"sub");
       const rows=container("bb-lines");
-      const suggestions=el("datalist");suggestions.id="bb-machine-catalog";
-      const machineNames=new Set([...d.machines.map(x=>x.name),...d.cases.flatMap(x=>x.lines.map(y=>y.item))].filter(Boolean));
-      for(const name of machineNames){const option=el("option");option.value=name;suggestions.append(option);}
+      const catalog=machineCatalog(d);
       const active=[];
       let resetConfirmation=()=>{};
       const context=container("bb-stack");
@@ -637,7 +811,7 @@
           ["extra","上乗せ／台（円）","number",line.extra??0,null,true]
         ]);
         entry.grid.className="bb-line";
-        entry.controls.item.setAttribute("list",suggestions.id);
+        machinePicker(entry.controls.item,catalog,()=>{resetConfirmation();update();});
         entry.grid.append(button("削除",()=>{active.splice(active.indexOf(entry),1);entry.grid.remove();resetConfirmation();update();}));
         entry.controls.type.onchange=()=>refreshRate(entry);
         if (!saved&&!copy) entry.controls.item.onchange=()=>{
@@ -677,7 +851,7 @@
         if (!units) throw new Error("台数は1以上を入力してください。");
         return {...row,units,rate:integer(row.rate,"単価",1000000),extra:integer(row.extra,"上乗せ",1000000)};
       });
-      more.append(heading,el("p","試算は台数 ×（単価＋1台あたり上乗せ）です。保存した単価は、月別単価を変更しても維持します。","sub"),suggestions,rows,
+      more.append(heading,el("p","試算は台数 ×（単価＋1台あたり上乗せ）です。保存した単価は、月別単価を変更しても維持します。","sub"),rows,
         container("bb-tools",button("＋ 明細行",()=>{append({item:"",type:types[0],units:1});resetConfirmation();}),button("選択月の単価を適用",()=>{
           for(const entry of active){const next=monthRate(entry.controls.type.value);if(next!=null) entry.controls.rate.value=next;}
           resetConfirmation();update();

@@ -98,8 +98,7 @@
     nav.hidden=false;nav.inert=false;login.hidden=true;header.hidden=false;
     header.replaceChildren(el("strong",team.user.label+" · "+team.user.id),stateNote,
       button("利用中のユーザー",showRoster),
-      button("最新に更新",async()=>{try{await refresh();if(!pending)clearStatus(config.preview?"このブラウザの保存データを表示しています。":"最新の共有データを表示しています。");}catch(e){clearStatus(e.message);}}),
-      button("ログアウト",showLogout));
+      button("最新に更新",async()=>{try{await refresh();if(!pending)clearStatus(config.preview?"このブラウザの保存データを表示しています。":"最新の共有データを表示しています。");}catch(e){clearStatus(e.message);}}));
     if(open) {
       document.querySelector('[data-view="buyback"]').onclick();
       document.querySelector(result.state?'[data-buyback="work"]':'[data-buyback="excel"]').onclick();
@@ -179,6 +178,7 @@
     try{
       const result=await request("presence","POST");
       if(requestedFor!==token) return;
+      team.profiles=result.roster.map(({id,label})=>({id,label}));
       if(accountDialog.open&&rosterBody?.isConnected) {
         rosterBody.replaceChildren(...result.roster.map(person=>{
           const entry=el("li");

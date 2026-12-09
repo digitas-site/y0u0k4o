@@ -26,8 +26,25 @@
 #buyback-editor .bb-tools>*{min-width:0;max-width:100%}
 #buyback-editor h2,#buyback-editor td,#buyback-content td{overflow-wrap:anywhere}
 .bb-dialog-actions{position:sticky;bottom:0;z-index:3;padding:8px 0 0;background:white;border-top:1px solid var(--line)}
-.bb-lines{display:grid;gap:8px}.bb-line{display:grid;grid-template-columns:minmax(110px,1.2fr) minmax(80px,1fr) repeat(3,minmax(72px,.8fr)) auto;gap:6px;align-items:end}
+.bb-lines{display:grid;gap:8px}.bb-line{display:grid;grid-template-columns:minmax(178px,2fr) minmax(86px,1fr) repeat(3,minmax(64px,.8fr)) auto;gap:6px;align-items:end}
 .bb-label,.bb-line label{font-size:.86rem}.bb-line input,.bb-line select{padding:6px}
+.bb-choice-anchor{position:relative;min-width:0}
+.bb-choice-menu{position:absolute;inset-inline-start:0;top:calc(100% + 5px);z-index:5;
+  min-width:100%;max-height:min(240px,36dvh,var(--bb-choice-room,240px));overflow:auto;overscroll-behavior:contain;
+  padding:4px;border:1px solid #bacbe1;border-radius:8px;background:#fff;box-shadow:0 8px 18px #152a4424}
+.bb-choice-menu[data-above]{top:auto;bottom:calc(100% + 5px)}
+.bb-choice{display:block;width:100%;padding:7px 9px;border:0;border-radius:5px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.bb-choice[aria-selected=true],.bb-choice:hover{background:#eaf2ff;color:#154184}
+.bb-choice small{display:block;color:var(--muted);font-size:.78rem}
+.bb-choice-hint{padding:7px 9px;color:var(--muted);font-size:.82rem}
+.bb-chat-compose textarea{display:block;width:100%;font-weight:400}
+.bb-chat-compose .bb-choice-menu{width:min(340px,100%);min-width:0}
+.bb-machine-field{display:grid;min-width:0;gap:4px}
+.bb-machine-field .bb-choice-menu{width:min(340px,calc(100vw - 56px))}
+.bb-machine-input{display:flex;align-items:stretch;min-width:0}
+.bb-machine-input input{flex:1;width:100%;min-width:0;border-radius:8px 0 0 8px}
+.bb-machine-toggle{flex:0 0 34px;padding:0;border-inline-start:0;border-radius:0 8px 8px 0}
+.bb-machine-toggle::before{content:"";display:inline-block;width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg)}
 #buyback-notice{margin-top:10px;color:#245d4b}.bb-wrap{overflow-wrap:anywhere;white-space:pre-wrap}
 .bb-metrics button[aria-pressed=true]{background:#edf3ff;border-color:#4f73ca}
 .bb-empty{padding:8px;color:var(--muted)}
@@ -47,7 +64,7 @@
 .bb-team-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#e8efff;padding:8px 24px}
 .bb-team-bar p{margin:0}.bb-team-bar button{font-size:.875rem}.bb-team-link{padding:9px 12px;font-size:.9rem}
 .bb-team-sidebar{display:flex;flex-direction:column;gap:14px}
-.sidebar .bb-sidebar-logout{min-height:42px;padding:8px 12px;border:1px solid #aebed4;background:#f5f8fd;color:#214b85}
+.sidebar .bb-sidebar-logout{min-height:42px;padding:8px 12px;border:1px solid #aebed4;background:#f5f8fd;color:#214b85;text-align:center}
 .sidebar .bb-sidebar-logout:hover{background:#e8effa;border-color:#7093c9}
 @media(min-width:601px) and (min-height:700px){
   .sidebar .bb-sidebar-logout{position:sticky;bottom:16px;margin-top:auto;z-index:1}
