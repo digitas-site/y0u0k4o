@@ -428,7 +428,7 @@
       row.chat ??= [];
       row.chat.push({id:uid(),author:user.label,authorId:user.id,at:new Date().toISOString(),
         message:text(message.value),mentions:mentionedIds(message.value,available),readBy:[user.id]});
-      save("チャットを送信しました。");
+      save("チャットの保存状況は画面上部で確認できます。");
       openCase(data(),row,"bb-case-chat");
     },"primary");
     panel.append(container("bb-chat-compose bb-choice-anchor",message,choices.menu),

@@ -121,6 +121,9 @@
     clearStatus("共有データを保存中…");
     try {
       const result=await request("state","PUT",{version,state:JSON.parse(snapshot)});
+      if(!Number.isSafeInteger(result?.version)||result.version<=version){
+        throw new Error("サーバーから保存結果を確認できませんでした。");
+      }
       version=result.version;lastSaved=snapshot;
       if(pending===snapshot) pending=null;
       clearStatus(config.preview?"このブラウザに保存しました。":"共有データと同期済み");
@@ -139,7 +142,9 @@
         stateNote.replaceChildren(el("span","セッションが終了しました。この操作は未保存です。"),
           button("ログイン画面へ",()=>{if(window.confirm("未保存の変更を取り消しますか？")) logoutView();}));
       } else {
-        stateNote.replaceChildren(el("span",error.message+" 変更はまだこの画面内にあります。"),
+        const detail=el("span",error.message+" 未保存の変更はこの画面に残っています。");
+        if(error.reference) detail.append(el("small","（確認コード "+error.reference+"）"));
+        stateNote.replaceChildren(detail,
           button("保存を再試行",()=>{blocked=false;void flush();}));
       }
     } finally {

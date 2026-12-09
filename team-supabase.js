@@ -4,7 +4,7 @@
   if (!config) return;
 
   const storageKey = "buyback-supabase-session:" + config.url;
-  const failure = (message, status) => Object.assign(new Error(message), {status});
+  const failure = (message, status, reference) => Object.assign(new Error(message), {status,reference});
   const signInAgain = () => failure("セッションが終了しました。ログインし直してください。", 401);
   const validEndpoint = /^https:\/\/[a-z\d.-]+(?::\d+)?\/?$/i.test(config.url ?? "") ||
     /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(config.url ?? "");
@@ -33,8 +33,7 @@
   }
 
   async function call(path, method, body, accessToken) {
-    if (!validEndpoint) throw new Error("SupabaseのプロジェクトURLを確認してください。");
-    if (!validKey) throw new Error("SupabaseのPublishable keyを確認してください。");
+    if (!validEndpoint || !validKey) throw new Error("サーバーの接続設定を管理者に確認してください。");
     let response;
     try {
       response = await fetch(config.url.replace(/\/$/, "") + path, {
@@ -47,7 +46,7 @@
         ...(body !== undefined ? {body:JSON.stringify(body)} : {})
       });
     } catch {
-      throw new Error("Supabaseに接続できません。ネットワークを確認して再試行してください。");
+      throw new Error("サーバーに接続できません。通信状況を確認してください。");
     }
     const result = response.status === 204 ? null : await response.json().catch(() => null);
     if (response.ok) return result;
@@ -67,7 +66,10 @@
     if (path === "/auth/v1/user" && status === 422) {
       throw failure("新しいパスワードを変更してください。12文字以上の文字列を入力してください。", status);
     }
-    throw failure("Supabaseで処理できませんでした。設定を確認して再試行してください。", status);
+    const code=typeof result?.code==="string"&&/^[A-Z0-9]{5,12}$/.test(result.code)?result.code:"";
+    const reference=[`HTTP ${status}`,code].filter(Boolean).join(" / ");
+    const action=path==="/rest/v1/rpc/case_pilot_save"?"保存":"処理";
+    throw failure("サーバーエラーで"+action+"できませんでした。",status,reference);
   }
 
   async function activeToken(id) {
@@ -108,7 +110,7 @@
       setSession(null);
       return {ok:true};
     }
-    throw new Error("この操作はSupabase版で利用できません。");
+    throw new Error("この操作は試用版で利用できません。");
   }
 
   async function changePassword(accessToken, password) {
