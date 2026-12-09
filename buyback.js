@@ -10,6 +10,7 @@
   const uid = () => crypto.randomUUID();
   const text = value => String(value ?? "").trim();
   const normalized = value => text(value).normalize("NFKC").toUpperCase();
+  const serialLabel = value => String(value ?? "").replaceAll("生番","製番");
   const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
   const validMonth = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
   const amount = value => yen.format(value);
@@ -206,7 +207,7 @@
   const displayTime = value => value ? stamp.format(new Date(value)) : "記録なし";
   function caseHistory(record) {
     const section=container("bb-stack",el("h3","商談の変更履歴"));
-    section.append(table(["更新日時","担当","変更項目"],(record.audit??[]).map(x=>[displayTime(x.at),x.operator,x.message])));
+    section.append(table(["更新日時","担当","変更項目"],(record.audit??[]).map(x=>[displayTime(x.at),x.operator,serialLabel(x.message)])));
     if (record.quoteHistory?.length) section.append(table(["日時","担当","基準額","上乗せ","見積合計"],record.quoteHistory.map(x=>[
       displayTime(x.at),x.operator,amount(x.base),amount(x.extra),amount(x.total)
     ])));
@@ -279,7 +280,7 @@
     form.replaceChildren(heading,
       el("p",record.phase+"　"+(account?.code??"")+"　"+(account?.name??"")),
       el("p","顧客の注意事項　"+(account?.memo||"登録なし"),"bb-wrap"),
-      el("p","予定 "+totalUnits(record.lines)+"台 ／ 累計入庫 "+totalUnits(rows)+"台　生番 "+(record.serialCheck??"未確認"),"sub"),
+      el("p","予定 "+totalUnits(record.lines)+"台 ／ 累計入庫 "+totalUnits(rows)+"台　製番 "+(record.serialCheck??"未確認"),"sub"),
       table(["入庫日","工場","機種名","台数"],rows.map(x=>[x.date,x.factory,x.item,x.units])),
       attachments(record,false),button("閉じる",()=>dialog.close()));
     form.onsubmit=event=>event.preventDefault();
@@ -324,7 +325,7 @@
     const panel=container("bb-stack",el("h3","商談履歴"));panel.id="bb-case-timeline";
     const order=caption(select([["desc","新しい順"],["asc","古い順"]],"desc"),"商談履歴の並び順");
     const entries=[
-      ...(record.audit??[]).map(x=>[x.at,"変更",x.operator,x.message]),
+      ...(record.audit??[]).map(x=>[x.at,"変更",x.operator,serialLabel(x.message)]),
       ...(record.quoteHistory??[]).map(x=>[x.at,"見積",x.operator,"基準 "+amount(x.base)+" ／ 上乗せ "+amount(x.extra)+" ／ 合計 "+amount(x.total)]),
       ...(record.followups??[]).map(x=>[x.at,"フォロー",x.operator,"送信先 "+x.to]),
       ...d.activities.filter(x=>x.caseId===record.id).map(x=>[x.date,"活動",x.owner,x.note,()=>editActivity(d,x)]),
@@ -431,7 +432,7 @@
   }
   function sourceFields(source) {
     const detail=el("details",undefined,"bb-kv");
-    detail.append(el("summary","移管元の項目"),table(["項目","内容"],Object.entries(source??{})));
+    detail.append(el("summary","移管元の項目"),table(["項目","内容"],Object.entries(source??{}).map(([label,value])=>[serialLabel(label),value])));
     return detail;
   }
   function editCorporation(d,record={}) {
@@ -515,7 +516,7 @@
       ["quoteDue","見積提出期限日","date",copy?"":record.quoteDue],
       ["nextCheck","フォロー対象日","date",copy?"":record.nextCheck||followupDate(record,d)],
       ["quoteCheck","見積通りの支払予定か","select",copy?"未確認":record.quoteCheck??"未確認",opts(checks)],
-      ["serialCheck","生番チェック","select",copy?"未確認":record.serialCheck??"未確認",opts(checks)],
+      ["serialCheck","製番チェック","select",copy?"未確認":record.serialCheck??"未確認",opts(checks)],
       ["priceMonth","単価適用月","month",record.priceMonth??isoMonth(today()),null,true],
       ["loss","失注理由","select",copy?"":record.loss??"",[["","選択なし"],...opts(lossReasons)]],
       ["competitor","競合名","text",copy?"":record.competitor],
@@ -1018,7 +1019,7 @@
     },"primary");
     return box(title,container("bb-tools",button("CSVひな形",()=>boardCsv.download(title+"-ひな形.csv",[headers,example])),picker,submit),notice);
   }
-  const paymentHeaders=["商談番号","顧客コード","顧客名","予定台数","入庫台数（当月）","累計入庫台数","差異（累計−予定）","基準額","上乗せ額","見積合計","見積通りの支払予定か","生番チェック"];
+  const paymentHeaders=["商談番号","顧客コード","顧客名","予定台数","入庫台数（当月）","累計入庫台数","差異（累計−予定）","基準額","上乗せ額","見積合計","見積通りの支払予定か","製番チェック"];
   function intakeRows(d,period) {
     const receipts=d.receipts.filter(x=>isoMonth(x.date)===period);
     const monthlyUnits=new Map();
@@ -1040,13 +1041,13 @@
     const {deal,diff,actual,plan}=row;
     openForm(deal.no+"　支払前チェック",[
       ["quoteCheck","見積通りの支払予定か","select",deal.quoteCheck??"未確認",opts(checks),true],
-      ["serialCheck","生番チェック","select",deal.serialCheck??"未確認",opts(checks),true],
+      ["serialCheck","製番チェック","select",deal.serialCheck??"未確認",opts(checks),true],
       ["checkNote","照合メモ","textarea",deal.checkNote]
     ],values=>{
       if (values.quoteCheck==="一致"&&(diff===null||diff!==0)&&!values.checkNote) throw new Error("予定なし・台数差異がある場合は照合メモを入力してください。");
       const at=new Date().toISOString();
       deal.audit ??= [];
-      deal.audit.unshift({at,operator:operator(d),message:"支払前・生番チェック"});
+      deal.audit.unshift({at,operator:operator(d),message:"支払前・製番チェック"});
       Object.assign(deal,values,{updated:at});save("支払前チェックを更新しました。");
     },more=>more.append(el("p","予定 "+(diff===null?"未登録":plan+"台")+" ／ 累計入庫 "+actual+"台　見積額 "+amount(quoteAmount(deal.lines)),"sub")));
   }
@@ -1131,7 +1132,7 @@
         return [button(deal.no+"　"+row.account?.name,()=>editCase(d,deal),"link"),(diff===null?"未登録":plan)+" ／ "+actual+"台",current+"台",
           diff===null?"予定なし":el("span",(diff>0?"+":"")+diff+"台",diff?"pill over":"pill done"),
           deal.lines.length?amount(quoteAmount(deal.lines))+" ／ "+amount(deal.lines.reduce((sum,line)=>sum+line.extra*line.units,0)):"未登録",
-          button((deal.quoteCheck??"未確認")+"／生番 "+(deal.serialCheck??"未確認"),()=>checkPayment(d,row))];
+          button((deal.quoteCheck??"未確認")+"／製番 "+(deal.serialCheck??"未確認"),()=>checkPayment(d,row))];
       }))),
       box("入庫明細",table(["入庫日","買取管理番号・明細","商談番号","工場","機種名","台数","システム金額","上乗せ額","買取金額"],
         details.map(x=>[x.date,button(x.slip+" / "+x.line,()=>viewReceipt(d,x),"link"),consultation(d,x.caseId)?.no,x.factory,x.item,x.units,
@@ -1833,7 +1834,12 @@
     }[current[0]]();
     const records=d[current[0]];
     const sourceHeaders=new Set(records.flatMap(row=>Object.keys(row.source??{})));
-    const all=new Map([...columns,...Array.from(sourceHeaders,label=>["元Excel："+label,row=>row.source?.[label]])]);
+    const all=new Map(columns);
+    for(const label of sourceHeaders){
+      const title="元Excel："+serialLabel(label);
+      const previous=all.get(title);
+      all.set(title,row=>row.source?.[label]??previous?.(row));
+    }
     const labels=opts([...all.keys()]);
     const state=searchSettings.get(searchKind)??{visible:columns.slice(0,7).map(([label])=>label),query:"",sort:"",desc:false,group:"",page:0,from:"",until:""};
     searchSettings.set(searchKind,state);

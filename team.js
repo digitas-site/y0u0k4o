@@ -25,14 +25,19 @@
   navLink.href=shared?"./":"?team=1";
   if (!config.defaultTeam) document.querySelector(".sidebar nav").append(navLink);
   if(!shared) return;
+  if(supabase||config.preview) document.querySelector("header small").textContent="5人チーム試運転";
   if(supabase) {
-    document.querySelector("header small").textContent="4名チーム試用";
     document.getElementById("storage-note").textContent="ボードはチームで共有されます。添付ファイルは登録したブラウザに保存されます。";
   }
 
   const header=el("div",undefined,"bb-team-bar");
   const login=el("section",undefined,"box bb-panel bb-team-login");
   const nav=document.querySelector(".shell");
+  const sidebar=nav.querySelector(".sidebar");
+  sidebar.classList.add("bb-team-sidebar");
+  const sidebarLogout=button("ログアウト",showLogout);
+  sidebarLogout.className="bb-sidebar-logout";
+  sidebar.append(sidebarLogout);
   const accountDialog=el("dialog");
   accountDialog.setAttribute("aria-labelledby","team-dialog-title");
   accountDialog.className="bb-team-dialog";
@@ -157,6 +162,8 @@
         accountDialog.close();
         logoutView();
         message.textContent="ログアウトしました。";
+        id.focus();
+        id.select();
       }catch(error){feedback.textContent=error.message;}
       finally{exit.disabled=false;}
     };
