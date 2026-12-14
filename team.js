@@ -25,7 +25,6 @@
   navLink.href=shared?"./":"?team=1";
   if (!config.defaultTeam) document.querySelector(".sidebar nav").append(navLink);
   if(!shared) return;
-  if(supabase||config.preview) document.querySelector("header small").textContent="5人チーム試運転";
   if(supabase) {
     document.getElementById("storage-note").textContent="ボードはチームで共有されます。添付ファイルは登録したブラウザに保存されます。";
   }
@@ -42,7 +41,7 @@
   accountDialog.setAttribute("aria-labelledby","team-dialog-title");
   accountDialog.className="bb-team-dialog";
   document.body.append(accountDialog);
-  const title=el("h1","案件管理ボード");
+  const title=el("h1",document.title);
   const subtitle=el("p",config.preview?"デモIDでログインして操作を試せます。":"チームの顧客・商談を管理します。","bb-team-description");
   const loginBody=el("div",undefined,"bb-stack");
   const loginTitle=el("h2","ログイン");
