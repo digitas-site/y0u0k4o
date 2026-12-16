@@ -96,7 +96,7 @@ html.team-auth-pending .shell{visibility:hidden}
 .bb-followup-copy p{margin:0}
 .bb-copy-time:empty{display:none}
 .bb-followup-copy textarea{width:100%;min-height:105px}
-.bb-migration>div,.bb-inline-details>div,#buyback-content details>div,#buyback-editor details>div{position:static;width:auto;max-width:100%;padding:0;border:0;background:transparent;box-shadow:none}
+.bb-migration .bb-table{min-width:0}
 .bb-migration>summary,.bb-inline-details>summary{font-size:1rem;font-weight:720}
 .bb-migration[open]>:not(summary),.bb-inline-details[open]>:not(summary){margin-top:12px}
 .bb-migration label input{display:block;width:100%;margin-top:5px}
@@ -107,6 +107,10 @@ html.team-auth-pending .shell{visibility:hidden}
 .bb-kv .bb-table th:first-child{width:35%}
 .bb-kv .bb-table td{overflow-wrap:anywhere}
 .bb-kv .bb-table td:nth-child(2){white-space:pre-wrap}
+.bb-estimate-editor{padding:14px;border:1px solid var(--line);border-radius:10px;background:#f9fbfe;scroll-margin-top:12px}
+#buyback-form .bb-stack h4{margin:0;color:#243b53}
+.bb-estimate-editor .bb-tools a{color:#164a94;font-size:.875rem}
+.bb-field-toggle{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;font-size:.875rem}
 .bb-column-order{display:grid;gap:5px;margin:0;padding-left:24px}
 .bb-column-order button{padding:4px 8px}
 .bb-mission-item .link{justify-self:start}

@@ -13,10 +13,10 @@ const workbookTools = (() => {
     }).catch(error=>{loading=null;throw error;});
     return loading;
   }
-  async function open(file) {
+  async function open(file, keepFormulas=false) {
     if (!file || !/\.xlsx$/i.test(file.name) || file.size>8*1024*1024) throw new Error("8 MB以下の .xlsx ファイルを選択してください。");
     const xlsx=await library();
-    const workbook=xlsx.read(await file.arrayBuffer(),{type:"array",sheetRows:5201,cellFormula:false,cellHTML:false});
+    const workbook=xlsx.read(await file.arrayBuffer(),{type:"array",sheetRows:5201,cellFormula:keepFormulas,sheetStubs:keepFormulas,cellHTML:false});
     if(!workbook.SheetNames.length) throw new Error("シートがありません。");
     return {xlsx,workbook};
   }
