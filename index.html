@@ -12,6 +12,10 @@ header div{max-width:1500px}.shell{max-width:1500px;margin:auto;display:grid;gri
 <style>
 html{scrollbar-gutter:stable}
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
+#board-header{position:sticky;top:0;z-index:10}
+#board-header .bb-team-bar>:is(strong,[role=status]){min-width:0;overflow-wrap:anywhere}
+html{scroll-padding-top:calc(var(--board-header-height,60px) + 12px)}
+.sidebar nav{top:calc(var(--board-header-height,60px) + 20px)}
 .shell main{align-self:start;margin:0 auto}
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;min-height:70px}
 .top h1{line-height:1.25}
@@ -79,7 +83,7 @@ html{scrollbar-gutter:stable}
   #crm-tabs button,.sidebar button,.sidebar button[data-view]::before{transition:none}
 }
 </style>
-<header><div><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg></span>案件管理ボード（β版）<small>試運転</small></div></header>
+<div id="board-header"><header><div><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg></span>案件管理ボード（β版）<small>試運転</small></div></header></div>
 <div class="shell"><aside class="sidebar"><nav aria-label="画面切り替え">
 <button type="button" class="mission-nav" data-view="mission"><span class="mission-icon" aria-hidden="true">✓</span><span>あなたのミッション</span></button>
 <button data-view="dashboard" aria-current="page"><span class="nav-icon" aria-hidden="true">▦</span>ダッシュボード</button>
@@ -168,6 +172,12 @@ html{scrollbar-gutter:stable}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const boardHeader = $("board-header");
+function updateBoardHeaderHeight() {
+  document.documentElement.style.setProperty("--board-header-height", boardHeader.offsetHeight+"px");
+}
+updateBoardHeaderHeight();
+new ResizeObserver(updateBoardHeaderHeight).observe(boardHeader);
 const key = "anken-board-v1";
 const formatter = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Tokyo", year:"numeric",month:"2-digit",day:"2-digit"});
 const currentDay = () => formatter.format(new Date());
@@ -617,6 +627,6 @@ if(!teamLaunch) addEventListener("DOMContentLoaded",loadLocalBoard,{once:true});
 <script src="./geniee-import.js?v=geniee-1"></script>
 <script src="./buyback.js?v=deal-workflow-1"></script>
 <script src="./team-supabase.js?v=sync-copy-1"></script>
-<script src="./team.js?v=deal-workflow-1"></script>
+<script src="./team.js?v=sticky-header-1"></script>
 <script src="./agent-visual.js"></script>
 </html>

@@ -48,7 +48,13 @@
   const authPanel=el("section",undefined,"box bb-panel bb-team-auth");
   authPanel.append(loginTitle,loginBody);
   login.append(title,subtitle,authPanel);
-  document.querySelector("header").after(header,login);
+  const topbar=document.getElementById("board-header");
+  if(topbar) {
+    topbar.append(header);
+    topbar.after(login);
+  } else {
+    document.querySelector("header").after(header,login);
+  }
   const message=el("p",undefined,"sub");
   message.setAttribute("role","status");
   const stateNote=el("p",undefined,"sub");
