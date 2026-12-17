@@ -182,7 +182,8 @@
     try{
       const result=await request("presence","POST");
       if(requestedFor!==token) return;
-      team.profiles=result.roster.map(({id,label})=>({id,label}));
+      const previousProfiles=new Map(team.profiles.map(person=>[person.id,person]));
+      team.profiles=result.roster.map(({id,label,email})=>({id,label,email:email??previousProfiles.get(id)?.email}));
       if(accountDialog.open&&rosterBody?.isConnected) {
         rosterBody.replaceChildren(...result.roster.map(person=>{
           const entry=el("li");
@@ -192,7 +193,7 @@
         }));
       }
       if(checkForUpdates&&!refreshingOnHeartbeat&&!writing&&!pending&&!needsRefresh&&
-        !document.querySelector("dialog[open], .bb-migration[open]")){
+        !document.querySelector("dialog[open], .bb-migration[open], #buyback-view:not([hidden]) .bb-case-page")){
         const changed=supabase&&Number.isInteger(result.version)?result.version>version:!supabase||lastSaved.length<500000;
         if(changed){
           refreshingOnHeartbeat=true;
@@ -224,9 +225,16 @@
   const id=formInput(supabase?"email":"text","username");id.placeholder=supabase?"name@example.com":"demo-01";
   const password=formInput("password","current-password");
   const enter=submit("ログイン");
+  enter.classList.add("bb-login-submit");
+  enter.replaceChildren(el("span",enter.textContent));
   form.append(label(supabase?"メールアドレス":"アカウントID",id),label("パスワード",password),enter);
   form.onsubmit=async event=>{
-    event.preventDefault();enter.disabled=true;message.textContent="";
+    event.preventDefault();
+    if(enter.disabled) return;
+    enter.disabled=true;
+    enter.setAttribute("aria-busy","true");
+    enter.setAttribute("aria-label","ログイン中");
+    message.textContent="";
     try{
       const result=await request("login","POST",{id:id.value.trim(),password:supabase?password.value:password.value.trim()});
       token=result.token;password.value="";
@@ -234,7 +242,11 @@
       pending=null;blocked=false;needsRefresh=false;
       await refresh(true);void heartbeat();
     }catch(error){logoutView();message.textContent=error.message;}
-    finally{enter.disabled=false;}
+    finally{
+      enter.removeAttribute("aria-busy");
+      enter.removeAttribute("aria-label");
+      enter.disabled=false;
+    }
   };
   const credentialPanel=el("details",undefined,"bb-demo-credentials");
   function refreshCredentials() {
