@@ -4,13 +4,14 @@
   if (!config) return;
 
   const storageKey = "buyback-supabase-session:" + config.url;
-  const failure = (message, status, reference) => Object.assign(new Error(message), {status,reference});
+  const failure = (message, status, reference, code) => Object.assign(new Error(message), {status,reference,code});
   const signInAgain = () => failure("セッションが終了しました。ログインし直してください。", 401);
   const validEndpoint = /^https:\/\/[a-z\d.-]+(?::\d+)?\/?$/i.test(config.url ?? "") ||
     /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(config.url ?? "");
   const validKey = /^sb_publishable_[\w-]+$/.test(config.publishableKey ?? "");
   let session = null;
   let renewing = null;
+  let purchaseEndpoint = true;
   try { session = JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
 
   function setSession(value) {
@@ -45,12 +46,21 @@
         },
         ...(body !== undefined ? {body:JSON.stringify(body)} : {})
       });
-    } catch {
+    } catch(error) {
+      if(error.name==="TimeoutError") throw new Error("サーバーから時間内に応答がありませんでした。保存状態を確認して再試行してください。");
       throw new Error("サーバーに接続できません。通信状況を確認してください。");
     }
     const result = response.status === 204 ? null : await response.json().catch(() => null);
     if (response.ok) return result;
     const status = response.status;
+    const code=typeof result?.code==="string"&&/^[A-Z0-9]{5,12}$/.test(result.code)?result.code:"";
+    const reference=[`HTTP ${status}`,code].filter(Boolean).join(" / ");
+    if (code==="57014") {
+      const message=/statement timeout/i.test(result?.message??"")
+        ?"データベースの処理時間の上限に達し、保存を中断しました。"
+        :"データベースが保存処理を中断しました。";
+      throw failure(message,status,reference,code);
+    }
     if (status === 409) throw failure("別の担当者が先に更新しました。", status);
     if (status === 413) throw failure("共有データが試用版の容量上限（12 MiB）に達しました。", status);
     if (status === 429) throw failure("しばらく待ってから再試行してください。", status);
@@ -66,10 +76,8 @@
     if (path === "/auth/v1/user" && status === 422) {
       throw failure("新しいパスワードを変更してください。12文字以上の文字列を入力してください。", status);
     }
-    const code=typeof result?.code==="string"&&/^[A-Z0-9]{5,12}$/.test(result.code)?result.code:"";
-    const reference=[`HTTP ${status}`,code].filter(Boolean).join(" / ");
-    const action=path==="/rest/v1/rpc/case_pilot_save"?"保存":"処理";
-    throw failure("サーバーエラーで"+action+"できませんでした。",status,reference);
+    const action=path.startsWith("/rest/v1/rpc/case_pilot_save")?"保存":"処理";
+    throw failure("サーバーエラーで"+action+"できませんでした。",status,reference,code);
   }
 
   async function activeToken(id) {
@@ -101,6 +109,15 @@
     const accessToken = await activeToken(id);
     if (path === "state" && method === "GET") return call("/rest/v1/rpc/case_pilot_read", "POST", {}, accessToken);
     if (path === "state" && method === "PUT") {
+      if(body.purchase&&purchaseEndpoint){
+        try {
+          return await call("/rest/v1/rpc/case_pilot_save_purchase","POST",
+            {expected_version:body.version,...body.purchase},accessToken);
+        } catch(error) {
+          if(error.status!==404||error.code!=="PGRST202") throw error;
+          purchaseEndpoint=false;
+        }
+      }
       return call("/rest/v1/rpc/case_pilot_save", "POST", {expected_version:body.version, new_state:body.state}, accessToken);
     }
     if (path === "presence") return call("/rest/v1/rpc/case_pilot_presence", "POST", {}, accessToken);

@@ -226,7 +226,8 @@
         for(let attempt=0;;attempt++){
           try {
             if(!boardSync.equal(candidate,serverState)){
-              const result=await request("state","PUT",{version:expected,state:candidate});
+              const purchase=supabase?boardSync.purchaseChanges(serverState,candidate):null;
+              const result=await request("state","PUT",{version:expected,state:candidate,purchase});
               if(!Number.isSafeInteger(result?.version)||result.version<=expected) {
                 throw new Error("サーバーから保存結果を確認できませんでした。");
               }

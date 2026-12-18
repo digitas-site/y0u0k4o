@@ -128,6 +128,24 @@ const boardSync = (() => {
     }
     return state;
   }
+  function purchaseChanges(base,next) {
+    if(!Array.isArray(base.buyback?.cases)) return null;
+    const ops=changes(base,next);
+    const changed={changed_cases:[],changed_notices:[],next_number:null};
+    for(const {path,key,after} of ops){
+      if(path.length!==2||path[0]!=="buyback"||after===undefined) return null;
+      if(path[1]==="next"&&key===undefined&&Number.isSafeInteger(after)&&after>0) changed.next_number=after;
+      else if(["cases","notices"].includes(path[1])&&typeof key==="string"&&after?.id===key){
+        changed["changed_"+path[1]].push(after);
+      }else return null;
+    }
+    if(!changed.changed_cases.length||changed.changed_cases.length>40||changed.changed_notices.length>40) return null;
+    if(new TextEncoder().encode(JSON.stringify(changed)).length>384*1024) return null;
+    try{
+      if(!equal(merge(base,ops),next)) return null;
+    }catch{return null;}
+    return changed;
+  }
   function adopt(target,source,parent="") {
     for(const key of Object.keys(target)) {
       if(!Object.hasOwn(source,key)) delete target[key];
@@ -171,5 +189,5 @@ const boardSync = (() => {
       tx.onerror=()=>reject(tx.error);
     });
   }
-  return {equal,clean,changes,merge,adopt,journal,conflict};
+  return {equal,clean,changes,merge,purchaseChanges,adopt,journal,conflict};
 })();
