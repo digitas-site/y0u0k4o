@@ -258,7 +258,70 @@ function persist() {
     return;
   }
   try { localStorage.setItem(key,JSON.stringify(board)); }
-  catch { $("storage-note").textContent = "保存領域にアクセスできないため、変更は画面を開いている間だけ保持されます。"; }
+  catch {
+    const message="保存領域にアクセスできないため、変更は画面を開いている間だけ保持されます。";
+    $("storage-note").textContent=message;
+    localSave=Promise.reject(new Error(message));
+    void localSave.catch(()=>{});
+  }
+}
+function confirmBoardBack() {
+  return window.confirm("ページを戻ろうとしています。宜しいでしょうか？");
+}
+function editorIsVisible(form) {
+  const dialog=form.closest("dialog");
+  return !form.closest("[hidden]")&&(!dialog||dialog.open);
+}
+addEventListener("beforeunload",event=>{
+  if(!Array.from(document.querySelectorAll("form[data-board-editor]")).some(editorIsVisible)) return;
+  event.preventDefault();
+  event.returnValue="";
+});
+document.addEventListener("cancel",event=>{
+  if(!(event.target instanceof HTMLDialogElement)) return;
+  const form=event.target.querySelector("form[data-board-editor]");
+  if(form&&(form.inert||!confirmBoardBack())) event.preventDefault();
+},true);
+document.addEventListener("close",event=>{
+  if(event.target instanceof HTMLDialogElement&&!event.target.open) {
+    event.target.querySelector("form[data-board-editor]")?.removeAttribute("data-board-editor");
+  }
+},true);
+function waitForBoardSave(retry=false) {
+  return window.teamStore?.waitForSave(retry)??localSave;
+}
+function handleBoardSave(form,submit,error,prepare,complete) {
+  form.dataset.boardEditor="";
+  let staged=false;
+  const label=submit.textContent;
+  return async event=>{
+    event.preventDefault();
+    if(form.inert||submit.disabled) return;
+    form.inert=true;
+    submit.disabled=true;
+    submit.textContent="保存中…";
+    error.textContent="";
+    try{
+      await waitForBoardSave(staged);
+      if(!staged) {
+        if(await prepare()===false) return;
+        staged=true;
+      }
+      await waitForBoardSave();
+      complete();
+      staged=false;
+    }catch(issue){
+      error.textContent=issue.message;
+      if(staged){
+        for(const field of form.querySelectorAll("input,textarea,select")) field.disabled=true;
+      }
+      error.scrollIntoView({block:"nearest"});
+    }finally{
+      form.inert=false;
+      submit.disabled=false;
+      submit.textContent=staged?"保存を再試行":label;
+    }
+  };
 }
 upgrade(board.items);
 persist();
@@ -281,6 +344,9 @@ function urgency(item) {
   return item.deadline <= shift(day,3) ? "soon" : "";
 }
 function openEditor(item) {
+  for(const field of $("form").querySelectorAll("input,textarea,select")) field.disabled=false;
+  $("form").onsubmit=dashboardFormSubmit();
+  $("dashboard-save-error").textContent="";
   editing = item?.id ?? null;
   $("dialog-title").textContent = item ? "案件を編集" : "案件を登録";
   $("company").value = item?.company ?? (item ? "" : $("company-filter").value);
@@ -516,8 +582,10 @@ function revealContent(node) {
   );
   contentAnimations.set(node,animation);
 }
+let leaveBuybackEditor=()=>true;
 for (const button of document.querySelectorAll("[data-view]")) button.onclick = () => {
   if (view===button.dataset.view) return;
+  if (view==="buyback"&&!leaveBuybackEditor()) return;
   view = button.dataset.view;
   $("view-title").textContent = views[view];
   for (const nav of document.querySelectorAll("[data-view]")) {
@@ -546,51 +614,55 @@ $("current-range").onclick = () => { rangeStart=shift(currentDay(),-7); renderGa
 $("next-range").onclick = () => { rangeStart=shift(rangeStart,14); renderGantt(); };
 $("company-filter").onchange = render;
 $("add").onclick = () => openEditor();
-$("cancel").onclick = () => $("editor").close();
-$("form").onsubmit = event => {
-  event.preventDefault();
-  const company = $("company").value.trim();
-  const name = $("name").value.trim();
-  const description = $("description").value.trim();
-  if (!company || !name || !description) {
-    const field = $(!company?"company":!name?"name":"description");
-    field.setCustomValidity("空白以外の文字を入力してください。");
-    field.reportValidity();
-    return;
-  }
-  const created = $("created").value;
-  const deadline = $("deadline").value;
-  const index = board.items.findIndex(record => record.id===editing);
-  const previous = board.items[index];
-  if (deadline < created && (created!==previous?.created || deadline!==previous?.deadline)) {
-    $("deadline").setCustomValidity("入力日以降の日付を指定してください。");
-    $("deadline").reportValidity();
-    return;
-  }
-  const matchingCompany = board.items.find(record => record.company && record.company.normalize("NFKC").toLocaleLowerCase("ja")===company.normalize("NFKC").toLocaleLowerCase("ja"));
-  const item = {id:editing ?? crypto.randomUUID(),company:matchingCompany?.company ?? company,name,description,created,deadline,done:$("state").value==="done",updated:Date.now(),history:[...(previous?.history ?? [])]};
-  const changes = [
-    previous && item.done!==previous.done ? (item.done?"完了に変更":"未完了に変更") : "",
-    previous && ["company","name","description","created","deadline"].some(field => item[field]!==previous[field]) ? "案件情報を更新" : "",
-    $("note").value.trim()
-  ].filter(Boolean);
-  if (changes.length) item.history.unshift({at:item.updated,text:changes.join("\n")});
-  if (index < 0) board.items.unshift(item);
-  else board.items[index] = item;
-  persist();
-  $("editor").close();
-  if (index < 0) {
-    $("filter").value = "all";
-    $("company-filter").value = "";
-    $("gantt-company").value = "";
-    if (view==="gantt" && (item.deadline < rangeStart || item.created > shift(rangeStart,13))) rangeStart=item.created;
-    $("search").value = "";
-    $("sort").value = "updated";
-  }
-  render();
-  $("add").focus();
-  $("notice").textContent = name+"を"+(index<0?"登録":"更新")+"しました。";
-};
+$("cancel").onclick = () => { if(confirmBoardBack()) $("editor").close(); };
+const dashboardSaveError=el("p",undefined,"sub bb-form-error");
+dashboardSaveError.id="dashboard-save-error";
+dashboardSaveError.setAttribute("role","alert");
+const dashboardSaveButton=$("form").querySelector('[type="submit"]');
+dashboardSaveButton.parentElement.before(dashboardSaveError);
+function dashboardFormSubmit(){
+  let savedName="",isNew=false;
+  return handleBoardSave($("form"),dashboardSaveButton,dashboardSaveError,()=>{
+    const company = $("company").value.trim();
+    const name = $("name").value.trim();
+    const description = $("description").value.trim();
+    if (!company || !name || !description) {
+      throw new Error("空白以外の文字を入力してください。");
+    }
+    const created = $("created").value;
+    const deadline = $("deadline").value;
+    const index = board.items.findIndex(record => record.id===editing);
+    const previous = board.items[index];
+    if (deadline < created && (created!==previous?.created || deadline!==previous?.deadline)) {
+      throw new Error("入力日以降の日付を指定してください。");
+    }
+    const matchingCompany = board.items.find(record => record.company && record.company.normalize("NFKC").toLocaleLowerCase("ja")===company.normalize("NFKC").toLocaleLowerCase("ja"));
+    const item = {id:editing ?? crypto.randomUUID(),company:matchingCompany?.company ?? company,name,description,created,deadline,done:$("state").value==="done",updated:Date.now(),history:[...(previous?.history ?? [])]};
+    const changes = [
+      previous && item.done!==previous.done ? (item.done?"完了に変更":"未完了に変更") : "",
+      previous && ["company","name","description","created","deadline"].some(field => item[field]!==previous[field]) ? "案件情報を更新" : "",
+      $("note").value.trim()
+    ].filter(Boolean);
+    if (changes.length) item.history.unshift({at:item.updated,text:changes.join("\n")});
+    if (index < 0) board.items.unshift(item);
+    else board.items[index] = item;
+    persist();
+    savedName=name;isNew=index<0;
+    if (index < 0) {
+      $("filter").value = "all";
+      $("company-filter").value = "";
+      $("gantt-company").value = "";
+      if (view==="gantt" && (item.deadline < rangeStart || item.created > shift(rangeStart,13))) rangeStart=item.created;
+      $("search").value = "";
+      $("sort").value = "updated";
+    }
+  },()=>{
+    $("editor").close();
+    render();
+    $("add").focus();
+    $("notice").textContent = savedName+"を"+(isNew?"登録":"更新")+"しました。";
+  });
+}
 for (const id of ["company","name","description","created","deadline"]) $(id).oninput = () => {
   $(id).setCustomValidity("");
   $("deadline").setCustomValidity("");
@@ -621,12 +693,13 @@ render();
 if(!teamLaunch) addEventListener("DOMContentLoaded",loadLocalBoard,{once:true});
 </script>
 <script src="./voice.js"></script>
-<script src="./crm.js"></script>
+<script src="./crm.js?v=back-confirm-1"></script>
 <script src="./excel.js?v=estimate-fields-1"></script>
 <script src="./estimate-workbook.js?v=estimate-fields-1"></script>
 <script src="./geniee-import.js?v=geniee-1"></script>
-<script src="./buyback.js?v=deal-workflow-1"></script>
-<script src="./team-supabase.js?v=sync-copy-1"></script>
-<script src="./team.js?v=sticky-header-1"></script>
+<script src="./buyback.js?v=back-confirm-1"></script>
+<script src="./team-supabase.js?v=shared-save-1"></script>
+<script src="./team-sync.js?v=shared-save-1"></script>
+<script src="./team.js?v=back-confirm-1"></script>
 <script src="./agent-visual.js"></script>
 </html>

@@ -242,11 +242,13 @@
     persist();
     if (view==="mission") renderMission();
     else renderBuyback();
-    taskNotice().textContent=message;
+    const notice=taskNotice();
+    notice.textContent="保存中…";
+    waitForBoardSave().then(()=>{if(notice.textContent==="保存中…") notice.textContent=message;},
+      error=>{if(notice.textContent==="保存中…") notice.textContent=error.message;});
   }
   function changeTab(next) {
-    if (next===tab) return;
-    caseDraft=null;
+    if (next===tab||!leaveBuybackEditor()) return;
     tab=next;$("buyback-notice").textContent="";renderBuyback();revealContent($("buyback-content"));
   }
   function showError(error,message) {error.textContent=message;}
@@ -418,6 +420,12 @@
     caseDraft=null;
     renderBuyback();
   }
+  leaveBuybackEditor=()=>{
+    if(!caseDraft) return true;
+    if(caseDraft.form.inert||!confirmBoardBack()) return false;
+    closeCasePage();
+    return true;
+  };
   function openForm(title,specs,commit,addContent,customize) {
     const page=Boolean(customize?.page);
     const dialog=$("buyback-editor");
@@ -439,21 +447,15 @@
       }
       additional=extraControls(d,scope,record);
     }
-    const actions=container("actions bb-dialog-actions",button(page?"キャンセル":"閉じる",close),submit);
+    const back=button(page?"戻る":"閉じる",()=>{if(confirmBoardBack()) close();});
+    const actions=container("actions bb-dialog-actions",back,submit);
     form.replaceChildren(heading,grid,...(additional?.grid.childElementCount?[el("h3","追加項目"),additional.grid]:[]),more,error,actions);
     addContent?.(more,controls,submit,grid);
-    if(!page) dialog.oncancel=null;
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      if(form.inert||submit.disabled) return;
+    form.onsubmit=handleBoardSave(form,submit,error,async()=>{
       const data=values();
       if(additional?.grid.childElementCount) data.additional={...customize.record.additional,...additional.values()};
-      form.inert=true;
-      if(!page) dialog.oncancel=cancel=>cancel.preventDefault();
-      try {await commit(data);close();}
-      catch (issue) {showError(error,issue.message);error.scrollIntoView({block:"nearest"});}
-      finally {form.inert=false;if(!page) dialog.oncancel=null;}
-    };
+      await commit(data);
+    },close);
     if(page){
       if(dialog.open) dialog.close();
       if(view!=="buyback") document.querySelector('[data-view="buyback"]').click();
@@ -542,6 +544,7 @@
     const account=customer(d,record.customer);
     const rows=received(d,record.id);
     const form=$("buyback-form"),dialog=$("buyback-editor");
+    form.removeAttribute("data-board-editor");
     const heading=el("h2",record.no+"　"+record.title);heading.id="buyback-dialog-title";
     form.replaceChildren(heading,
       el("p",record.phase+"　"+(account?.code??"")+"　"+(account?.name??"")),
@@ -620,15 +623,27 @@
     message.addEventListener("input",event=>{if(!event.isComposing) updateMentions();});
     message.addEventListener("compositionend",updateMentions);
     message.addEventListener("click",updateMentions);
-    const send=button("チャットを送信",()=>{
+    let queued=false;
+    const send=button("チャットを送信",async()=>{
       const row=consultation(data(),record.id);
-      if(!row||team()?.id!==user.id) return;
+      if(!row||team()?.id!==user.id||send.disabled) return;
       if(!text(message.value)){status.textContent="メッセージを入力してください。";return;}
-      row.chat ??= [];
-      row.chat.push({id:uid(),author:user.label,authorId:user.id,at:new Date().toISOString(),
-        message:text(message.value),mentions:mentionedIds(message.value,available),readBy:[user.id]});
-      save("チャットの保存状況は画面上部で確認できます。");
-      openCase(data(),row,"bb-case-chat");
+      send.disabled=true;
+      try{
+        await waitForBoardSave(queued);
+        if(!queued){
+          row.chat??=[];
+          row.chat.push({id:uid(),author:user.label,authorId:user.id,at:new Date().toISOString(),
+            message:text(message.value),mentions:mentionedIds(message.value,available),readBy:[user.id]});
+          queued=true;
+          persist();
+        }
+        await waitForBoardSave();
+        if(send.isConnected) openCase(data(),row,"bb-case-chat");
+      }catch(error){
+        status.textContent=error.message;
+        if(queued){message.readOnly=true;send.textContent="保存を再試行";}
+      }finally{send.disabled=false;}
     },"primary");
     panel.append(container("bb-chat-compose bb-choice-anchor",message,choices.menu),
       el("p","@ を入力して、通知するユーザーを選べます。","sub"),container("bb-tools",send),status);
@@ -664,6 +679,7 @@
     if(!record) return;
     if(role==="factory"){viewCase(d,record);return;}
     const form=$("buyback-form"),dialog=$("buyback-editor"),user=team();
+    form.removeAttribute("data-board-editor");
     if(target==="bb-case-chat"&&user){
       let changed=false;
       for(const post of record.chat??[]){
@@ -801,7 +817,8 @@
       message.setAttribute("role","alert");
       const submit=el("button","項目を保存","primary");submit.type="submit";
       form.onsubmit=event=>{event.preventDefault();try{commit();}catch(error){message.textContent=error.message;}};
-      const actions=container("bb-tools bb-settings-actions",button("キャンセル",()=>edit(null)),submit);
+      form.dataset.boardEditor="";
+      const actions=container("bb-tools bb-settings-actions",button("キャンセル",()=>{if(confirmBoardBack()) edit(null);}),submit);
       const body=container("bb-stack");
       form.append(body,message,actions);
       return {section:box(title,form),body,actions,message};
@@ -1268,7 +1285,7 @@
       entry.updated=at;
       Object.assign(entry,values,{lines,moved,estimate});
       if (!saved) d.cases.unshift(entry);
-      save(entry.no+" の買取商談を保存しました。");
+      save("買取商談を保存しました。");
     },(more,controls,submit,grid)=>{
       const accountChoice=searchChoice(controls.customer,"顧客",masterRows.customers(d));
       const ownerChoice=searchChoice(controls.ownerId,"担当営業",[
@@ -1903,6 +1920,7 @@
   function viewReceipt(d,row) {
     const deal=consultation(d,row.caseId);
     const dialog=$("buyback-editor"),form=$("buyback-form");
+    form.removeAttribute("data-board-editor");
     const heading=el("h2","入庫明細　"+row.slip+" / "+row.line);heading.id="buyback-dialog-title";
     const entries=[
       ["商談番号",deal?.no],["顧客",customerName(d,deal?.customer)],["入庫日",row.date],["受付日",row.receptionDate],

@@ -60,7 +60,10 @@
   function save(message) {
     persist();
     renderCrm();
-    $("crm-notice").textContent=message;
+    const notice=$("crm-notice");
+    notice.textContent="保存中…";
+    waitForBoardSave().then(()=>{if(notice.textContent==="保存中…") notice.textContent=message;},
+      error=>{if(notice.textContent==="保存中…") notice.textContent=error.message;});
   }
   function showTab(next) {
     if (tab===next) return;
@@ -102,14 +105,10 @@
     error.setAttribute("role","status");
     const commit=el("button","保存","primary");
     commit.type="submit";
-    form.append(error,actions(button("キャンセル",()=>$("crm-editor").close()),commit));
-    form.onsubmit=event=>{
-      event.preventDefault();
-      try {
-        submit(Object.fromEntries(Object.entries(controls).map(([key,field])=>[key,clean(field.value)])));
-        $("crm-editor").close();
-      } catch (issue) {error.textContent=issue.message;}
-    };
+    form.append(error,actions(button("キャンセル",()=>{if(confirmBoardBack()) $("crm-editor").close();}),commit));
+    form.onsubmit=handleBoardSave(form,commit,error,()=>
+      submit(Object.fromEntries(Object.entries(controls).map(([key,field])=>[key,clean(field.value)]))),
+    ()=>$("crm-editor").close());
     $("crm-editor").showModal();
   }
   function editAccount(d,account={}) {

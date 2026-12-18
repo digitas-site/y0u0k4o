@@ -37,7 +37,7 @@
     let response;
     try {
       response = await fetch(config.url.replace(/\/$/, "") + path, {
-        method, credentials:"omit", referrerPolicy:"no-referrer", cache:"no-store",
+        method, signal:AbortSignal.timeout(30000), credentials:"omit", referrerPolicy:"no-referrer", cache:"no-store",
         headers:{
           apikey:config.publishableKey,
           ...(accessToken ? {Authorization:"Bearer " + accessToken} : {}),

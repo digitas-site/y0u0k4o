@@ -59,9 +59,16 @@
   message.setAttribute("role","status");
   const stateNote=el("p",undefined,"sub");
   stateNote.setAttribute("role","status");
-  const team={user:null,profiles:[],preview:!!preview,persist};
+  const team={user:null,profiles:[],preview:!!preview,persist,waitForSave,downloadPending};
   window.teamStore=team;
-  let token="",version=0,pending=null,writing=false,needsRefresh=false,lastSaved="",blocked=false;
+  let token="",version=0,confirmed=null,pending=null,writing=false,saveError=null,parked=null;
+  let waiters=[],journalTail=Promise.resolve(),journalAvailable=true;
+  const memoryDrafts=new Map();
+  const draftTab=history.state?.pilotDraft??crypto.randomUUID();
+  history.replaceState({...history.state,pilotDraft:draftTab},"");
+  const draftKey=()=>tokenKey+":"+team.user?.id+":"+draftTab;
+  const editorOpen=()=>Boolean(document.querySelector("dialog[open], .bb-migration[open], #buyback-view:not([hidden]) .bb-case-page"));
+  const hasPending=()=>Boolean(pending||writing||parked);
   const base=config.apiBase?.replace(/\/$/,"")??"";
   try{token=sessionStorage.getItem(tokenKey)||"";}catch{}
   function button(label,action){
@@ -72,7 +79,7 @@
     if (supabase) return supabase.request(path,method,body,token);
     if(config.defaultTeam&&!config.sameOrigin&&!base) throw new Error("共有APIのURLを team-config.js に設定してください。");
     const response=await fetch(base+"/api/demo/"+path,{
-      method,credentials:base?"omit":"same-origin",
+      method,signal:AbortSignal.timeout(30000),credentials:base?"omit":"same-origin",
       headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body?{"Content-Type":"application/json"}:{})},
       ...(body?{body:JSON.stringify(body)}:{})
     });
@@ -82,7 +89,7 @@
     return result;
   }
   function logoutView() {
-    token="";team.user=null;pending=null;blocked=false;needsRefresh=false;
+    token="";team.user=null;pending=null;parked=null;saveError=null;confirmed=null;
     supabase?.clearSession();
     try{sessionStorage.removeItem(tokenKey);}catch{}
     header.hidden=true;login.hidden=false;nav.hidden=true;nav.inert=true;
@@ -91,70 +98,172 @@
   function clearStatus(text) {
     stateNote.replaceChildren(el("span",text));
   }
+  const savedText=()=>config.preview?"このブラウザに保存しました。":"共有データと同期済み";
+  function readState(result) {
+    if(!Number.isSafeInteger(result?.version)||result.version<0||!result.user) {
+      throw new Error("共有データの更新番号を確認できませんでした。");
+    }
+    const state=result.state??{items:[],progress:true,reminders:true};
+    upgrade(state.items);
+    return state;
+  }
   async function refresh(open=false) {
+    if(!open&&(hasPending()||editorOpen())) return false;
     const requestedFor=token;
     const result=await request("state");
-    if(requestedFor!==token) return;
-    if (!open && (pending || writing || needsRefresh || result.version<=version)) return;
+    if(requestedFor!==token||(!open&&(hasPending()||editorOpen()||result.version<=version))) return false;
+    const state=readState(result);
     version=result.version;team.user=result.user;team.profiles=result.profiles;
-    board=result.state??{items:[],progress:true,reminders:true};
-    upgrade(board.items);
-    lastSaved=JSON.stringify(board);
-    nav.hidden=false;nav.inert=false;login.hidden=true;header.hidden=false;
+    confirmed=boardSync.clean(state);
+    board=state;
+    if(!open){render();clearStatus(savedText());return true;}
+    nav.inert=true;
+    let lastFailed=false;
+    try {await recoverDraft();}
+    catch(error){lastFailed=true;showSaveError(error);}
+    if(requestedFor!==token) return false;
+    nav.inert=Boolean(saveError?.conflict);
     header.replaceChildren(el("strong",team.user.label+" · "+team.user.id),stateNote,
       button("利用中のユーザー",showRoster),
-      button("最新に更新",async()=>{try{await refresh();if(!pending)clearStatus(config.preview?"このブラウザの保存データを表示しています。":"最新の共有データを表示しています。");}catch(e){clearStatus(e.message);}}));
-    if(open) {
-      document.querySelector('[data-view="buyback"]').onclick();
-      document.querySelector(result.state?'[data-buyback="work"]':'[data-buyback="excel"]').onclick();
-    }
+      button("最新に更新",async()=>{
+        if(hasPending()) return;
+        if(editorOpen()){clearStatus("編集中は画面を閉じてから最新に更新してください。");return;}
+        try{await refresh();}catch(error){clearStatus(error.message);}
+      }));
+    document.querySelector('[data-view="buyback"]').onclick();
+    document.querySelector(result.state?'[data-buyback="work"]':'[data-buyback="excel"]').onclick();
     render();
-    clearStatus(config.preview?"個人デモ・このブラウザに保存":version?"共有データと同期済み":"共有データは空です。Excel取込から開始できます。");
-  }
-  function persist(value) {
-    if(!team.user||needsRefresh) return true;
-    const serialized=JSON.stringify(value);
-    if(serialized===lastSaved&&!pending) return true;
-    pending=serialized;
-    if(!blocked) void flush();
+    nav.hidden=false;login.hidden=true;header.hidden=false;
+    if(!lastFailed&&!hasPending()) clearStatus(config.preview?"個人デモ・このブラウザに保存":version?savedText():"共有データは空です。Excel取込から開始できます。");
+    if(pending&&!saveError) void flush();
     return true;
   }
+  function remember(operations) {
+    const key=draftKey();
+    const draft=operations.length?{savedAt:new Date().toISOString(),operations}:null;
+    if(draft) memoryDrafts.set(key,draft);
+    else memoryDrafts.delete(key);
+    journalTail=journalTail.then(async()=>{
+      try{await boardSync.journal(key,draft);journalAvailable=true;}
+      catch{journalAvailable=false;}
+    });
+    return journalTail;
+  }
+  async function recoverDraft() {
+    const key=draftKey();
+    let draft=memoryDrafts.get(key);
+    if(!draft){
+      try{draft=await boardSync.journal(key);}
+      catch{journalAvailable=false;}
+    }
+    if(!Array.isArray(draft?.operations)||!draft.operations.length) return;
+    try{
+      const recovered=boardSync.merge(confirmed,draft.operations);
+      if(boardSync.equal(recovered,confirmed)){await remember([]);return;}
+      pending=recovered;
+      boardSync.adopt(board,recovered);
+    }catch(error){parked=draft.operations;throw error;}
+  }
+  function persist(value) {
+    if(!team.user||!confirmed||parked||saveError?.conflict) return true;
+    const candidate=boardSync.clean(value);
+    if(boardSync.equal(candidate,pending??confirmed)) return true;
+    pending=candidate;
+    void remember(boardSync.changes(confirmed,pending));
+    if(!saveError) void flush();
+    return true;
+  }
+  function waitForSave(retry=false) {
+    if(saveError&&(!retry||saveError.conflict||saveError.status===401)) return Promise.reject(saveError);
+    if(!hasPending()) return Promise.resolve();
+    const completion=new Promise((resolve,reject)=>waiters.push({resolve,reject}));
+    if(retry){saveError=null;void flush();}
+    return completion;
+  }
+  function settle(error) {
+    const current=waiters;waiters=[];
+    for(const waiter of current) error?waiter.reject(error):waiter.resolve();
+  }
+  function downloadPending() {
+    const changes=parked??(pending&&confirmed?boardSync.changes(confirmed,pending):[]);
+    if(!changes.length) return;
+    const file=new Blob([JSON.stringify({at:new Date().toISOString(),account:team.user.id,changes},null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(file),link=el("a");
+    link.href=url;link.download="未送信の変更-"+team.user.id+".json";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function showSaveError(error) {
+    saveError=error;
+    const detail=el("span",error.message+" 共有先への保存は未確認です。");
+    if(error.reference) detail.append(el("small","（確認コード "+error.reference+"）"));
+    const backup=button("未送信の変更をダウンロード",downloadPending);
+    const actions=error.conflict?[button("変更を取り消して最新版を開く",async()=>{
+      if(!confirm("このブラウザの未送信の変更を取り消し、保存済みの最新版を開きますか？")) return;
+      try{
+        const result=await request("state");
+        const state=readState(result);
+        pending=null;parked=null;saveError=null;confirmed=boardSync.clean(state);version=result.version;
+        await remember([]);
+        board=state;
+        nav.inert=false;render();clearStatus(savedText());
+      }catch(issue){showSaveError(issue.conflict?issue:Object.assign(issue,{conflict:true}));}
+    })]:error.status===401?[button("ログインし直す",()=>{if(accountDialog.open) accountDialog.close();logoutView();})]:
+      [button("保存を再試行",()=>{saveError=null;void flush();})];
+    if(error.conflict) nav.inert=true;
+    stateNote.replaceChildren(detail,...actions,backup);
+  }
   async function flush() {
-    if(writing||!pending||!token||needsRefresh) return;
+    if(writing||!pending||!token||saveError) return;
     writing=true;
-    const snapshot=pending;
     clearStatus("共有データを保存中…");
+    let merged=false;
     try {
-      const result=await request("state","PUT",{version,state:JSON.parse(snapshot)});
-      if(!Number.isSafeInteger(result?.version)||result.version<=version){
-        throw new Error("サーバーから保存結果を確認できませんでした。");
+      while(pending) {
+        const snapshot=pending;
+        let candidate=snapshot,expected=version,serverState=confirmed;
+        const operations=boardSync.changes(confirmed,snapshot);
+        await journalTail;
+        for(let attempt=0;;attempt++){
+          try {
+            if(!boardSync.equal(candidate,serverState)){
+              const result=await request("state","PUT",{version:expected,state:candidate});
+              if(!Number.isSafeInteger(result?.version)||result.version<=expected) {
+                throw new Error("サーバーから保存結果を確認できませんでした。");
+              }
+              expected=result.version;
+            }
+            break;
+          }catch(error) {
+            if(error.status!==409||attempt>=2) throw error;
+            const remote=await request("state");
+            const state=readState(remote);
+            candidate=boardSync.merge(state,operations);
+            merged=true;
+            serverState=state;expected=remote.version;
+          }
+        }
+        const later=pending===snapshot?[]:boardSync.changes(snapshot,pending);
+        version=expected;
+        if(later.length){
+          try{pending=boardSync.merge(candidate,later);}
+          catch(error){
+            parked=later;confirmed=candidate;await remember(later);throw error;
+          }
+        }else pending=null;
+        confirmed=candidate;
+        if(merged) boardSync.adopt(board,pending??confirmed);
+        await remember(pending?boardSync.changes(confirmed,pending):[]);
       }
-      version=result.version;lastSaved=snapshot;
-      if(pending===snapshot) pending=null;
-      clearStatus(config.preview?"このブラウザに保存しました。":"共有データと同期済み");
+      clearStatus(savedText());
+      settle();
+      if(merged) requestAnimationFrame(()=>{if(!hasPending()&&!editorOpen()) render();});
     } catch(error) {
-      blocked=true;
-      if(error.status===409) {
-        needsRefresh=true;
-        nav.inert=true;
-        stateNote.replaceChildren(el("span","他の担当者が更新しました。この操作は未保存です。"),
-          button("今回の変更を取り消して最新を開く",async()=>{
-            if(!window.confirm("この画面の未保存の変更を取り消し、保存済みの共有データを開きますか？")) return;
-            pending=null;blocked=false;needsRefresh=false;
-            try{await refresh(true);}catch(issue){clearStatus(issue.message);}
-          }));
-      } else if(error.status===401) {
-        stateNote.replaceChildren(el("span","セッションが終了しました。この操作は未保存です。"),
-          button("ログイン画面へ",()=>{if(window.confirm("未保存の変更を取り消しますか？")) logoutView();}));
-      } else {
-        const detail=el("span",error.message+" 未保存の変更はこの画面に残っています。");
-        if(error.reference) detail.append(el("small","（確認コード "+error.reference+"）"));
-        stateNote.replaceChildren(detail,
-          button("保存を再試行",()=>{blocked=false;void flush();}));
-      }
+      if(!parked&&pending) await remember(boardSync.changes(confirmed,pending));
+      if(!journalAvailable) error.message+=" このブラウザの一時保存を使えません。画面を開いたまま変更をダウンロードしてください。";
+      showSaveError(error);settle(error);
     } finally {
       writing=false;
-      if(pending&&!blocked) void flush();
+      if(pending&&!saveError) void flush();
     }
   }
   function showLogout() {
@@ -164,7 +273,7 @@
     const exit=el("button","ログアウトする","primary");
     exit.type="button";
     exit.onclick=async()=>{
-      if(pending||writing){feedback.textContent="未保存の変更があるため、先に同期を完了してください。";return;}
+      if(hasPending()){feedback.textContent="未保存の変更があるため、先に同期を完了してください。";return;}
       exit.disabled=true;
       try{
         await request("logout","POST");
@@ -177,13 +286,14 @@
       finally{exit.disabled=false;}
     };
     const actions=el("div",undefined,"actions");
-    actions.append(button("戻る",()=>accountDialog.close()),exit);
+    actions.append(button("戻る",()=>{if(confirmBoardBack()) accountDialog.close();}),exit);
     accountDialog.replaceChildren(heading,detail,feedback,actions);
     accountDialog.showModal();
   }
-  let rosterBody,refreshingOnHeartbeat=false;
-  async function heartbeat(checkForUpdates=false) {
-    if(!team.user) return;
+  let rosterBody,checking=false,legacyReadAt=0;
+  async function heartbeat(checkForUpdates=false,force=false) {
+    if(!team.user||checking) return;
+    checking=true;
     const requestedFor=token;
     try{
       const result=await request("presence","POST");
@@ -198,21 +308,18 @@
           return entry;
         }));
       }
-      if(checkForUpdates&&!refreshingOnHeartbeat&&!writing&&!pending&&!needsRefresh&&
-        !document.querySelector("dialog[open], .bb-migration[open], #buyback-view:not([hidden]) .bb-case-page")){
-        const changed=supabase&&Number.isInteger(result.version)?result.version>version:!supabase||lastSaved.length<500000;
-        if(changed){
-          refreshingOnHeartbeat=true;
-          try{await refresh();}finally{refreshingOnHeartbeat=false;}
-        }
+      if(checkForUpdates&&!hasPending()&&!editorOpen()){
+        const changed=supabase&&Number.isSafeInteger(result.version)?result.version>version:
+          force||Date.now()-legacyReadAt>=15000;
+        if(changed){legacyReadAt=Date.now();await refresh();}
       }
     }catch(error){
       if(requestedFor!==token) return;
-      if(error.status===401 && !pending && !writing) {
+      if(error.status===401&&!hasPending()) {
         if(accountDialog.open) accountDialog.close();
         logoutView();message.textContent="セッションが終了しました。ログインし直してください。";
       }else if(rosterBody?.isConnected) rosterBody.replaceChildren(el("li",error.message));
-    }
+    }finally{checking=false;}
   }
   function showRoster() {
     const heading=el("h2","利用中のユーザー");heading.id="team-dialog-title";
@@ -226,7 +333,7 @@
     const field=el("input");field.type=type;field.autocomplete=autocomplete;field.required=required;return field;
   }
   function submit(text) {const item=el("button",text,"primary");item.type="submit";return item;}
-  function arrowlessBack() {return button("ログインに戻る",showLogin);}
+  function arrowlessBack() {return button("ログインに戻る",()=>{if(confirmBoardBack()) showLogin();});}
   const form=el("form");
   const id=formInput(supabase?"email":"text","username");id.placeholder=supabase?"name@example.com":"demo-01";
   const password=formInput("password","current-password");
@@ -245,7 +352,7 @@
       const result=await request("login","POST",{id:id.value.trim(),password:supabase?password.value:password.value.trim()});
       token=result.token;password.value="";
       try{sessionStorage.setItem(tokenKey,token);}catch{}
-      pending=null;blocked=false;needsRefresh=false;
+      pending=null;parked=null;saveError=null;
       await refresh(true);void heartbeat();
     }catch(error){logoutView();message.textContent=error.message;}
     finally{
@@ -365,12 +472,17 @@
   else if(resetLink&&!supabase){if(token) logoutView();showReset(resetLink);}
   else {
     showLogin();
-    if(token&&!setup) refresh(true).then(heartbeat).catch(error=>{logoutView();message.textContent=error.message;});
+    if(token&&!setup) refresh(true).then(()=>heartbeat(true,true)).catch(error=>{logoutView();message.textContent=error.message;});
   }
-  setInterval(()=>{
-    if(!team.user||document.hidden)return;
-    void heartbeat(true);
-  },15000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden) void heartbeat(true);});
-  addEventListener("beforeunload",event=>{if(pending||writing){event.preventDefault();event.returnValue="";}});
+  setInterval(()=>{if(!document.hidden) void heartbeat(true);},8000);
+  function resume(){if(!document.hidden) void heartbeat(true,true);}
+  document.addEventListener("visibilitychange",resume);
+  document.addEventListener("close",()=>{if(!editorOpen()) resume();},true);
+  addEventListener("focus",resume);
+  addEventListener("pageshow",resume);
+  addEventListener("online",()=>{
+    if(pending&&saveError&&!saveError.conflict&&saveError.status!==401){saveError=null;void flush();}
+    resume();
+  });
+  addEventListener("beforeunload",event=>{if(hasPending()){event.preventDefault();event.returnValue="";}});
 })();
