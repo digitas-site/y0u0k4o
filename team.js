@@ -26,7 +26,7 @@
   if (!config.defaultTeam) document.querySelector(".sidebar nav").append(navLink);
   if(!shared) return;
   if(supabase) {
-    document.getElementById("storage-note").textContent="ボードはチームで共有されます。添付ファイルは登録したブラウザに保存されます。";
+    document.getElementById("storage-note").textContent="ボードと共有済みの添付原本は、登録メンバー全員が閲覧できます。";
   }
 
   const header=el("div",undefined,"bb-team-bar");
@@ -60,6 +60,10 @@
   const stateNote=el("p",undefined,"sub");
   stateNote.setAttribute("role","status");
   const team={user:null,profiles:[],preview:!!preview,persist,waitForSave,downloadPending};
+  if(supabase){
+    team.uploadOriginal=(objectId,file,mimeType)=>supabase.original("POST",objectId,token,file,mimeType);
+    team.downloadOriginal=objectId=>supabase.original("GET",objectId,token);
+  }
   window.teamStore=team;
   let token="",version=0,confirmed=null,pending=null,writing=false,saveError=null,parked=null;
   let waiters=[],journalTail=Promise.resolve(),journalAvailable=true;

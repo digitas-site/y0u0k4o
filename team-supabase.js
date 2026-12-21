@@ -135,5 +135,30 @@
     await call("/auth/v1/logout?scope=local", "POST", undefined, accessToken).catch(() => {});
   }
 
-  window.teamSupabase = {request, changePassword, clearSession:() => setSession(null)};
+  async function original(method, objectId, id, file, mimeType) {
+    if(!validEndpoint||!validKey||!/^[a-f0-9-]{36}$/.test(objectId)) throw new Error("添付ファイルの接続設定を確認してください。");
+    const accessToken=await activeToken(id);
+    const base=method==="GET"?"/storage/v1/object/authenticated/":"/storage/v1/object/";
+    let response;
+    try {
+      response=await fetch(config.url.replace(/\/$/,"")+base+"case-pilot-originals/"+objectId,{
+        method,credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",
+        signal:AbortSignal.timeout(60000),
+        headers:{apikey:config.publishableKey,Authorization:"Bearer "+accessToken,
+          ...(file?{"Content-Type":mimeType,"x-upsert":"false","Cache-Control":"no-store"}:{})},
+        ...(file?{body:file}:{})
+      });
+    }catch{throw new Error("添付ファイルのサーバーに接続できませんでした。通信状況を確認してください。");}
+    if(response.ok) return method==="GET"?response.blob():undefined;
+    if(response.status===401) throw signInAgain();
+    if(response.status===403) throw new Error("添付ファイルにアクセスできません。試運転メンバーの登録と共有ストレージの設定を確認してください。");
+    if(response.status===413) throw new Error("添付は1ファイル10 MBまでです。共有ストレージの空き容量も確認してください。");
+    const detail=await response.json().catch(()=>null);
+    if(response.status===404||detail?.error==="Bucket not found"||detail?.error==="NoSuchBucket"){
+      throw new Error(method==="POST"?"共有ストレージが見つかりません。管理者に添付共有用SQLの適用を確認してください。":"添付原本が見つかりません。");
+    }
+    throw new Error("添付ファイルを"+(method==="GET"?"取得":"保存")+"できませんでした。（HTTP "+response.status+"）");
+  }
+
+  window.teamSupabase = {request, original, changePassword, clearSession:() => setSession(null)};
 })();

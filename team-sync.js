@@ -59,6 +59,29 @@ const boardSync = (() => {
   function conflict() {
     return Object.assign(new Error("同じデータが別の画面で更新されました。未送信の変更を控えてから最新版をご確認ください。"),{conflict:true});
   }
+  function archiveDependents(board,kind,record){
+    const {id}=record;
+    const links={
+      cases:[["receipts","入庫明細","caseId"],["transport","運送依頼","caseId"],["activities","活動履歴","caseId"]],
+      customers:[["cases","商談","customer"],["activities","活動履歴","customer"],["cycles","顧客周期","customer"]],
+      corporations:[["customers","顧客","corporationId"]],
+      carriers:[["cases","商談","carrierId"],["customers","顧客","carrierId"],["transport","運送依頼","carrierId"]]
+    };
+    return (links[kind]??[]).filter(([list,,field])=>(board[list]??[]).some(row=>
+      row[field]===id || (kind==="carriers"&&!row[field]&&row.carrier&&row.carrier===record.name)))
+      .map(([,label])=>label);
+  }
+  function archiveMissingParents(board,kind,record){
+    const archived=(list,value)=>(board.archivedRecords??[]).some(item=>item.kind===list&&item.record.id===value);
+    const links={
+      customers:[["corporations",record.corporationId,"法人"],["carriers",record.carrierId,"運送会社"]],
+      cases:[["customers",record.customer,"顧客"],["carriers",record.carrierId,"運送会社"]],
+      activities:[["customers",record.customer,"顧客"],["cases",record.caseId,"商談"]],
+      transport:[["cases",record.caseId,"商談"],["carriers",record.carrierId,"運送会社"]],
+      cycles:[["customers",record.customer,"顧客"]]
+    };
+    return (links[kind]??[]).filter(([list,id])=>id&&archived(list,id)).map(([, ,label])=>label);
+  }
   function merge(latest,operations) {
     const state=structuredClone(latest);
     const lists=new Map(), addedDeals=[], guardedCustomers=[];
@@ -118,7 +141,8 @@ const boardSync = (() => {
       for(const id of addedDeals) {
         const row=buyback.cases.find(deal=>deal.id===id);
         if(other.has(comparable(row.no))) {
-          if(!row.author||row.sourceId||row.directKey||!/^B-\d+$/.test(row.no)) throw conflict();
+          const restoring=(latest.buyback?.archivedRecords??[]).some(entry=>entry.kind==="cases"&&entry.record.id===id);
+          if(restoring||!row.author||row.sourceId||row.directKey||!/^B-\d+$/.test(row.no)) throw conflict();
           buyback.next=Math.max(1001,buyback.next||0);
           const occupied=new Set(buyback.cases.map(deal=>comparable(deal.no)));
           do {row.no="B-"+buyback.next++;} while(occupied.has(row.no));
@@ -126,6 +150,9 @@ const boardSync = (() => {
         other.add(comparable(row.no));
       }
     }
+    if(state.buyback?.archivedRecords?.length&&state.buyback.archivedRecords.some(entry=>
+      archiveDependents(state.buyback,entry.kind,entry.record).length||
+      (state.buyback[entry.kind]??[]).some(row=>row.id===entry.record.id))) throw conflict();
     return state;
   }
   function purchaseChanges(base,next) {
@@ -189,5 +216,5 @@ const boardSync = (() => {
       tx.onerror=()=>reject(tx.error);
     });
   }
-  return {equal,clean,changes,merge,purchaseChanges,adopt,journal,conflict};
+  return {equal,clean,changes,merge,purchaseChanges,adopt,journal,conflict,archiveDependents,archiveMissingParents};
 })();

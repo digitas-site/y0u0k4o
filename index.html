@@ -8,7 +8,7 @@ header div{max-width:1500px}.shell{max-width:1500px;margin:auto;display:grid;gri
 #case-list{margin-top:14px}#rows .company-row th{background:#eaf0f8;color:#193957;padding:9px 14px}#rows td:first-child{padding-left:25px}#rows .company-row small{font-size:.82rem;font-weight:500;color:#455e79;margin-left:12px}</style>
 <link rel="stylesheet" href="./agent.css">
 <link rel="stylesheet" href="./crm.css">
-<link rel="stylesheet" href="./buyback.css?v=deal-workflow-1">
+<link rel="stylesheet" href="./buyback.css?v=team-originals-1">
 <style>
 html{scrollbar-gutter:stable}
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
@@ -116,11 +116,13 @@ html{scroll-padding-top:calc(var(--board-header-height,60px) + 12px)}
     <div class="bb-tools bb-role"><label for="buyback-role">表示を試す</label><select id="buyback-role"><option value="sales">営業・営業事務</option><option value="factory">工場事務（閲覧のみ）</option></select></div>
     <nav id="buyback-tabs" aria-label="買取業務メニュー">
       <button data-buyback="pipeline" aria-pressed="true">買取ボード</button>
+      <button data-buyback="list">商談一覧</button>
       <button data-buyback="customers">顧客マスター</button><button data-buyback="corporations">法人マスター</button>
       <button data-buyback="prices">月別単価</button>
       <button data-buyback="intake">入庫・支払照合</button>
       <button data-buyback="transport">運送依頼</button>
       <button data-buyback="reports">レポート</button><button data-buyback="search">データ検索</button><button data-buyback="work">マイタスク</button><button data-buyback="competition">競合情報</button><button data-buyback="excel">Excel取込</button><button data-buyback="notices">通知</button><button data-buyback="settings">設定</button>
+      <button data-buyback="archive">削除済み</button>
     </nav>
     <div id="buyback-content"></div>
     <p id="buyback-notice" role="status"></p>
@@ -696,10 +698,10 @@ if(!teamLaunch) addEventListener("DOMContentLoaded",loadLocalBoard,{once:true});
 <script src="./crm.js?v=back-confirm-1"></script>
 <script src="./excel.js?v=estimate-fields-1"></script>
 <script src="./estimate-workbook.js?v=estimate-fields-1"></script>
-<script src="./geniee-import.js?v=geniee-1"></script>
-<script src="./buyback.js?v=back-confirm-1"></script>
-<script src="./team-supabase.js?v=purchase-timeout-1"></script>
-<script src="./team-sync.js?v=purchase-timeout-1"></script>
-<script src="./team.js?v=purchase-timeout-1"></script>
+<script src="./geniee-import.js?v=team-originals-1"></script>
+<script src="./buyback.js?v=team-originals-1"></script>
+<script src="./team-supabase.js?v=team-originals-1"></script>
+<script src="./team-sync.js?v=team-originals-1"></script>
+<script src="./team.js?v=team-originals-1"></script>
 <script src="./agent-visual.js"></script>
 </html>

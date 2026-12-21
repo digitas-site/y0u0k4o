@@ -112,6 +112,9 @@ const genieeImport = (() => {
       const property=type==="transport"?"requestNo":"code";
       const getCode=row=>row.cells[identity];
       const currentCodes=duplicateIndex(collection,x=>x[property]);
+      const archived=(draft.archivedRecords??[]).filter(entry=>entry.kind===type).map(entry=>entry.record);
+      const archivedIds=new Set(archived.map(row=>key(row.sourceId)).filter(Boolean));
+      const archivedCodes=new Set(archived.map(row=>key(row[property])).filter(Boolean));
       const countsByCode=new Map();
       for(const row of batch){
         const code=key(getCode(row));
@@ -127,6 +130,9 @@ const genieeImport = (() => {
         const name=type==="corporations"?r["法人名"]:type==="customers"?r["顧客名"]:type==="carriers"?r["会社名"]:r["運送会社名"];
         if(!sourceId||!clean(name)){skip(row,"レコードIDまたは名称が空欄です。");continue;}
         const current=sourceIds.get(key(sourceId));
+        if(!current&&(archivedIds.has(key(sourceId))||(code&&archivedCodes.has(key(code))))){
+          skip(row,"「削除済み」の項目です。再登録する場合は先に復元してください。");continue;
+        }
         const byCode=countsByCode.get(key(code))===1?currentCodes.get(key(code)):null;
         if(!current&&byCode&&(byCode.sourceId||key(byCode.name??byCode.carrier)!==key(name))){
           skip(row,"同じコードの既存レコードと一致しません。");continue;
