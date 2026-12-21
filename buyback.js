@@ -222,25 +222,33 @@
   const byCode = (a,b) => text(a.code).localeCompare(text(b.code),"ja",{numeric:true});
   const customers = d => [...d.customers].sort(byCode).map(x=>[x.id,x.code+"　"+x.name]);
   const cases = d => d.cases.map(x=>[x.id,x.no+"　"+x.title]);
+  function tableRow(cells) {
+    const row=el("tr");
+    for(const cell of cells){
+      const td=el("td");
+      if(cell&&typeof cell==="object") td.append(cell);
+      else td.textContent=cell??"";
+      row.append(td);
+    }
+    return row;
+  }
   function table(labels,rows,empty="対象データはありません。") {
     const shell=caption(container("scroll"),"一覧表");shell.tabIndex=0;shell.setAttribute("role","region");
     const grid=el("table",undefined,"bb-table");
     const head=el("thead"), header=el("tr"), body=el("tbody");
     for (const title of labels) {const t=el("th",title);t.scope="col";header.append(t);}
     head.append(header);
-    for (const cells of rows) {
-      const row=el("tr");
-      for (const cell of cells) {const td=el("td");if (cell && typeof cell==="object") td.append(cell);else td.textContent=cell??"";row.append(td);}
-      body.append(row);
-    }
+    for(const cells of rows) body.append(tableRow(cells));
     if (!rows.length) {const row=el("tr");const cell=el("td",empty,"bb-empty");cell.colSpan=labels.length;row.append(cell);body.append(row);}
     grid.append(head,body);shell.append(grid);return shell;
   }
   const taskNotice = () => $(view==="mission"?"mission-notice":"buyback-notice");
-  function save(message) {
+  function save(message,redraw=true) {
     persist();
-    if (view==="mission") renderMission();
-    else renderBuyback();
+    if(redraw){
+      if(view==="mission") renderMission();
+      else renderBuyback();
+    }
     const notice=taskNotice();
     notice.textContent="保存中…";
     waitForBoardSave().then(()=>{if(notice.textContent==="保存中…") notice.textContent=message;},
@@ -293,17 +301,19 @@
       ["factory","既定の搬入先工場"],["quotePaymentPolicy","見積通りの支払か"],["serialCheckPolicy","製番チェック"],["memo","注意事項"]],
     cases:[["ownerId","担当営業"],["factory","搬入先工場"],["carrier","運送業者"],
       ["acceptPlan","受付予定の伝票数"],["acceptDone","受付済みの伝票数"],["quoted","見積提出日"],["quoteDue","見積提出期限日"],
-      ["nextCheck","フォロー対象日"],["quotePaymentPolicy","見積通りの支払か"],["serialCheckPolicy","製番チェック"],
+      ["nextCheck","フォロー対象日"],["disposalMonth","廃棄予定月"],["quotePaymentPolicy","見積通りの支払か"],["serialCheckPolicy","製番チェック"],
       ["quoteCheck","入庫照合（支払）"],["serialCheck","入庫照合（製番）"],["loss","失注理由"],
       ["competitor","競合名"],["gap","金額差"],["sourceMail","元の見積依頼メールのURL"],["lossNote","失注の補足"],["memo","商談メモ"]]
   };
   const fixedFields={customers:[["code","顧客コード","自由入力（1行）"],["name","顧客名","自由入力（1行）"]],
     cases:[["title","商談名","自由入力（1行）"],["phase","商談状況","プルダウン（商談ボード連動）"],
       ["customer","顧客","検索して選択"],["created","商談日","日付"],["priceMonth","単価適用月","年月"]]};
+  const caseMainFields=["customer","title","phase","ownerId","created","quoted","quoteDue","nextCheck","disposalMonth","priceMonth"];
+  const defaultPaymentOptions=["通常","先払","後払","支払日違い"];
   const standardMethods={customers:{corporationId:["search","select"],payment:["select","text"],memo:["textarea","text"]},
     cases:{memo:["textarea","text"],lossNote:["textarea","text"]}};
   const methodHints={corporationId:"検索して選択",ownerId:"検索して選択",factory:"プルダウン",quoteDue:"日付",quoted:"日付",
-    nextCheck:"日付",acceptPlan:"数値",acceptDone:"数値",followDays:"数値",phone:"電話番号",email:"メール",
+    nextCheck:"日付",disposalMonth:"年月",acceptPlan:"数値",acceptDone:"数値",followDays:"数値",phone:"電話番号",email:"メール",
     quotePaymentPolicy:"プルダウン",serialCheckPolicy:"プルダウン",quoteCheck:"プルダウン",serialCheck:"プルダウン",loss:"プルダウン",sourceMail:"URL",memo:"自由入力（複数行）",lossNote:"自由入力（複数行）"};
   const customTypes=[["text","自由入力（1行）"],["textarea","自由入力（複数行）"],["select","プルダウン（単一選択）"],
     ["search","検索して選択"],["check","チェックボックス（複数選択）"],["number","数値"],["date","日付"]];
@@ -640,8 +650,11 @@
     }
     const back=button(page?"戻る":"閉じる",()=>{if(confirmBoardBack()) close();});
     const actions=container("actions bb-dialog-actions",back,submit);
-    form.replaceChildren(heading,grid,...(additional?.grid.childElementCount?[el("h3","追加項目"),additional.grid]:[]),more,error,actions);
-    addContent?.(more,controls,submit,grid);
+    const inputs=[grid,...(additional?.grid.childElementCount?[el("h3","追加項目"),additional.grid]:[])];
+    const history=page?el("aside",undefined,"box bb-panel bb-stack bb-case-past"):null;
+    const sections=page?[container("bb-case-workspace",container("bb-stack",...inputs),history,more)]:[...inputs,more];
+    form.replaceChildren(heading,...sections,error,actions);
+    addContent?.(more,controls,submit,grid,history);
     form.onsubmit=handleBoardSave(form,submit,error,async()=>{
       const data=values();
       if(additional?.grid.childElementCount) data.additional={...customize.record.additional,...additional.values()};
@@ -964,9 +977,12 @@
     }
     const heading=el("h2",record.no+"　"+record.title);heading.id="buyback-dialog-title";
     const jump=id=>document.getElementById(id)?.scrollIntoView({block:"start"});
+    const account=customer(d,record.customer);
     const terms=[
       ["商談日",record.created],["担当営業",record.ownerId?assignee(record.ownerId):record.holder],["搬入先工場",record.factory],
       ["運送業者",record.carrier],["見積提出期限日",record.quoteDue],["見積提出日",record.quoted],["フォロー対象日",record.nextCheck],
+      ["廃棄予定月",record.disposalMonth],["単価適用月",record.priceMonth],
+      ["支払方法",customerPayment(account,"payment")],["お支払いタイミング",customerPayment(account,"paymentTiming")],
       ...Object.entries(purchasePolicies).map(([id,[label]])=>[label,purchasePolicy(record,id)]),
       ["失注理由",record.loss],["商談メモ",record.memo]
     ].filter(([,value])=>text(value));
@@ -1038,11 +1054,124 @@
     });
     return updates;
   }
+  function fieldOrderTable(sections,onMove){
+    const shell=table(["順番","表示","項目名","入力方法","操作"],[]);
+    shell.classList.add("bb-field-order");
+    shell.setAttribute("aria-label","フォームの表示順");
+    const grid=shell.firstElementChild;
+    grid.tBodies[0].remove();
+    let drag=null;
+    let frame=0;
+    for(const [title,entries] of sections){
+      const body=el("tbody");
+      const header=el("tr");
+      const heading=el("th",title,"bb-field-order-group");
+      heading.scope="rowgroup";heading.colSpan=5;
+      header.append(heading);body.append(header);grid.append(body);
+      for(const item of entries){
+        const handle=caption(button(undefined,null,"bb-field-grip"),item.label+"の表示順を変更");
+        handle.setAttribute("aria-describedby","bb-field-order-hint");
+        handle.setAttribute("aria-keyshortcuts","ArrowUp ArrowDown");
+        item.row=tableRow([handle,...item.cells]);
+        item.row.dataset.fieldId=item.id;
+        body.append(item.row);
+        handle.onkeydown=event=>{
+          if(event.key==="Escape"&&drag?.handle===handle){stop();return;}
+          const offset={ArrowUp:-1,ArrowDown:1}[event.key];
+          if(!offset||drag) return;
+          event.preventDefault();
+          const to=entries.indexOf(item)+offset;
+          if(to>=0&&to<entries.length) move(entries,item,to,handle);
+        };
+        handle.onpointerdown=event=>{
+          if(!event.isPrimary||event.button!==0||drag) return;
+          event.preventDefault();
+          handle.focus({preventScroll:true});
+          handle.setPointerCapture(event.pointerId);
+          drag={handle,item,entries,id:event.pointerId,startY:event.clientY,x:event.clientX,y:event.clientY};
+        };
+        handle.onpointermove=event=>{
+          if(drag?.id!==event.pointerId||drag.handle!==handle) return;
+          drag.x=event.clientX;drag.y=event.clientY;
+          if(!drag.preview&&Math.abs(drag.y-drag.startY)<5) return;
+          if(!drag.preview){
+            drag.preview=el("div",item.label,"bb-field-drag-preview");
+            drag.preview.setAttribute("aria-hidden","true");document.body.append(drag.preview);
+            item.row.dataset.dragging="";
+            frame=requestAnimationFrame(track);
+          }
+        };
+        handle.onpointerup=event=>{
+          if(drag?.id!==event.pointerId||drag.handle!==handle) return;
+          drag.x=event.clientX;drag.y=event.clientY;
+          const target=drag.preview?updateTarget():null;
+          stop();
+          if(!target) return;
+          const siblings=entries.filter(entry=>entry!==item);
+          const index=siblings.indexOf(target.item)+(target.after?1:0);
+          move(entries,item,index,handle);
+        };
+        handle.onpointercancel=handle.onlostpointercapture=event=>{
+          if(drag?.handle===handle&&drag.id===event.pointerId) stop();
+        };
+      }
+    }
+    function move(entries,item,index,handle){
+      const from=entries.indexOf(item);
+      if(from===index) return;
+      entries.splice(from,1);entries.splice(index,0,item);
+      item.row.parentElement.insertBefore(item.row,entries[index+1]?.row??null);
+      handle.focus({preventScroll:true});
+      handle.scrollIntoView({block:"nearest",inline:"nearest"});
+      onMove(sections.flatMap(([,items])=>items.map(({id})=>id)));
+    }
+    function updateTarget(){
+      const {preview,item,entries,x,y}=drag;
+      const bounds=shell.getBoundingClientRect();
+      const group=item.row.parentElement.getBoundingClientRect();
+      preview.style.left=Math.max(8,bounds.left+8)+"px";
+      preview.style.maxWidth=Math.min(bounds.width-16,window.innerWidth-16)+"px";
+      preview.style.top=Math.min(Math.max(y,24),window.innerHeight-24)+"px";
+      const inBounds=x>=bounds.left&&x<=bounds.right&&y>=Math.max(bounds.top,group.top)&&y<=Math.min(bounds.bottom,group.bottom);
+      const siblings=entries.filter(entry=>entry!==item);
+      const next=inBounds&&siblings.find(entry=>{
+        const rect=entry.row.getBoundingClientRect();
+        return y<rect.top+rect.height/2;
+      });
+      const result=inBounds&&siblings.length?{item:next||siblings.at(-1),after:!next}:null;
+      if(result?.item===drag.target?.item&&result?.after===drag.target?.after) return result;
+      if(drag.target) delete drag.target.item.row.dataset.dropAt;
+      if(result) result.item.row.dataset.dropAt=result.after?"after":"before";
+      drag.target=result;
+      return result;
+    }
+    function track(){
+      if(!drag) return;
+      if(!shell.isConnected){stop();return;}
+      const rect=shell.getBoundingClientRect();
+      const top=Math.max(rect.top+grid.tHead.offsetHeight,0),bottom=Math.min(rect.bottom,window.innerHeight);
+      if(drag.x>=rect.left&&drag.x<=rect.right&&drag.y>=rect.top&&drag.y<=rect.bottom){
+        if(drag.y<top+30) shell.scrollTop-=9;
+        else if(drag.y>bottom-30) shell.scrollTop+=9;
+      }
+      updateTarget();
+      frame=requestAnimationFrame(track);
+    }
+    function stop(){
+      const {item,handle,id,preview,target}=drag;
+      drag=null;cancelAnimationFrame(frame);
+      delete item.row.dataset.dragging;
+      if(target) delete target.item.row.dataset.dropAt;
+      preview?.remove();
+      if(handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+    }
+    return shell;
+  }
   function fieldSettings(d){
     const scope=fieldScope,layout=fieldLayout(d,scope);
-    const apply=message=>{
+    const apply=(message,redraw=true)=>{
       (d.fieldLayout??={})[scope]=layout;
-      save(message);
+      save(message,redraw);
     };
     const switcher=container("bb-tools bb-setting-tabs",...[["customers","顧客情報"],["cases","商談情報"]].map(([id,label])=>{
       const toggle=button(label,()=>{fieldScope=id;fieldEditor=null;renderBuyback();});
@@ -1061,33 +1190,33 @@
       };
       return container("bb-tools bb-display",check,...(fixed?[el("small","固定")]:[]));
     }
-    const named=(label,detail)=>container("bb-field-name",el("strong",label),el("small",detail));
-    const method=id=>typeLabel.get(layout.methods?.[id])??methodHints[id]??"自由入力（1行）";
+    const method=id=>typeLabel.get(layout.methods?.[id]??standardMethods[scope][id]?.[0])??methodHints[id]??"自由入力（1行）";
     const active=extraFields(d,scope);
     const configured=[
-      ...fixedFields[scope].map(([id,label,type])=>[mark(id,label,true),named(label,"標準項目"),type,
+      ...fixedFields[scope].map(([id,label,type])=>[mark(id,label,true),el("strong",label),type,
         id==="phase"?button("選択肢を編集",()=>edit("phase"),"link"):"—",id,label]),
-      ...optionalFields[scope].map(([id,label])=>[mark(id,label),named(label,"標準項目"),method(id),
+      ...optionalFields[scope].map(([id,label])=>[mark(id,label),el("strong",label),method(id),
         standardMethods[scope][id]?button("編集",()=>edit(id),"link"):"—",id,label]),
-      ...active.map(field=>[mark(field.id,field.label),named(field.label,"追加項目"),typeLabel.get(field.type),
+      ...active.map(field=>[mark(field.id,field.label),el("strong",field.label),typeLabel.get(field.type),
         button("編集",()=>edit(field.id),"link"),field.id,field.label])
     ];
-    const original=new Map(configured.map(row=>[row[4],row]));
-    const order=[...new Set([...(layout.order??[]),...original.keys()])].filter(id=>original.has(id));
-    const rows=order.map((id,index)=>{
-      const row=original.get(id);
-      function move(offset){
-        [order[index],order[index+offset]]=[order[index+offset],order[index]];
-        layout.order=order;apply("入力項目の表示順を保存しました。");
-      }
-      const up=caption(button("↑",()=>move(-1)),row[5]+"を上へ");
-      const down=caption(button("↓",()=>move(1)),row[5]+"を下へ");
-      up.disabled=index===0;down.disabled=index===order.length-1;
-      return [...row.slice(0,4),container("bb-tools",up,down)];
+    const original=new Map(configured.map(([show,name,method,edit,id,label])=>[id,{id,label,cells:[show,name,method,edit]}]));
+    const optional=optionalFields[scope].map(([id])=>id);
+    const standard=fixedFields[scope].map(([id])=>id).concat(optional);
+    const groups=scope==="cases"?
+      [["基本情報",caseMainFields],["買取条件",standard.filter(id=>!caseMainFields.includes(id))]]:
+      [["標準項目",standard]];
+    if(active.length) groups.push(["追加項目",active.map(({id})=>id)]);
+    const sections=groups.map(([title,ids])=>[title,
+      [...new Set([...(layout.order??[]).filter(id=>ids.includes(id)),...ids])].map(id=>original.get(id))]);
+    const ranking=fieldOrderTable(sections,order=>{
+      layout.order=order;apply("入力項目の表示順を保存しました。",false);
     });
+    const hint=el("p","同じグループ内でハンドルをドラッグします。キーボードでは ↑ ↓ で移動できます。","sub");
+    hint.id="bb-field-order-hint";
     const list=box((scope==="cases"?"商談情報":"顧客情報")+"の項目",
       container("bb-tools",button("＋ 項目を追加",()=>edit("new"),"primary")),
-      table(["表示","項目名","入力方法","操作","フォームの順番"],rows),
+      hint,ranking,
       el("p","任意項目のチェックを外すと登録・編集画面で非表示になります。登録済みの値は保持されます。","sub"));
     const retired=layout.custom.filter(field=>field.retired);
     if(retired.length){
@@ -1132,7 +1261,7 @@
       });
       if(id==="payment"){
         const {grid:choices,controls:items}=fields([["choices","選択肢（1行に1件）","textarea",
-          (layout.paymentOptions??[...new Set(d.customers.map(row=>customerPayment(row,"payment")).filter(Boolean))]).join("\n")]]);
+          (layout.paymentOptions??defaultPaymentOptions).join("\n")]]);
         controls.choices=items.choices;
         controls.type.onchange=()=>{choices.hidden=controls.type.value!=="select";};
         controls.type.onchange();
@@ -1280,7 +1409,7 @@
     const layout=fieldLayout(d,"customers");
     const payment=customerPayment(record,"payment");
     const paymentMethod=layout.methods?.payment??"select";
-    const paymentOptions=[...new Set([...(layout.paymentOptions??d.customers.map(row=>customerPayment(row,"payment"))),payment])].filter(Boolean);
+    const paymentOptions=[...new Set([...(layout.paymentOptions??defaultPaymentOptions),payment])].filter(Boolean);
     let savedId;
     openForm(record.id?"顧客を編集":"顧客を登録",[
       ["code","顧客コード","text",record.code,null,!record.sourceId],["name","顧客名","text",record.name,null,true],
@@ -1338,7 +1467,7 @@
       save("法人を保存しました。");
     },more=>{
       if(record.id) more.append(table(["顧客コード","顧客名"],d.customers.filter(x=>x.corporationId===record.id).map(x=>[
-        x.code,button(x.name,()=>editCustomer(d,x),"link")
+        x.code,button(x.name,()=>openCustomer(d,x),"link")
       ]),"紐づいた顧客はありません。"),archiveAction("corporations",record));
       if(record.source) more.append(sourceFields(record.source));
     });
@@ -1379,24 +1508,61 @@
     do{no="B-"+d.next++;}while(unavailable.has(normalized(no)));
     return no;
   }
+  function estimateSurcharge(record){
+    if(record.estimate?.surcharge) return record.estimate.surcharge;
+    const types=[...new Set(record.lines.map(line=>line.type).filter(Boolean))];
+    if(!types.length) return null;
+    return {columns:types,rows:[{label:"",values:types.map(type=>{
+      const prices=[...new Set(record.lines.filter(line=>line.type===type)
+        .map(line=>line.extra).filter(price=>typeof price==="number"))].sort((a,b)=>a-b);
+      return prices.length===1?prices[0]:prices.map(price=>number.format(price)+"円").join(" / ");
+    })}]};
+  }
+  function estimateBreakdown(record){
+    const quote=record.estimate;
+    const counts=quote?.quantities?.length?quote.quantities:record.lines.length?types.map(label=>({
+      label,units:totalUnits(record.lines.filter(line=>line.type===label))
+    })):[];
+    const surcharge=estimateSurcharge(record);
+    const shapeHeader=surcharge?.rows.find(row=>[row.label,...row.values].some(value=>text(value)==="形態"));
+    const description=shapeHeader?.values.findIndex(value=>text(value)==="形態")??-1;
+    const cellValue=value=>typeof value==="number"?number.format(value)+"円":text(value);
+    const labelFor=value=>text(value).replace(/^\d+行目$|^[A-Z]+列$/iu,"").replace(/[A-Z]+列(?:の)?/giu,"").trim();
+    const values=surcharge?.rows.filter(row=>row!==shapeHeader)??[];
+    const columns=new Map(counts.map(row=>[normalized(row.label),{label:row.label,units:row.units}]));
+    for(const [index,column] of (surcharge?.columns??[]).entries()){
+      if(index===description||!values.some(row=>text(row.values[index]))) continue;
+      const label=labelFor(shapeHeader?.values[index])||labelFor(column);
+      const shapeKey=normalized(label);
+      const key=label&&columns.get(shapeKey)?.index===undefined?shapeKey:"column:"+index;
+      const entry=columns.get(key)??{label:label||"形態未指定"};
+      entry.index=index;columns.set(key,entry);
+    }
+    const entries=[...columns.values()];
+    if(!entries.length) return el("p","台数・上乗せ単価は未登録です。","sub");
+    const data=values.flatMap(row=>{
+      const cells=entries.map(({index})=>cellValue(row.values[index]));
+      if(cells.every(value=>!value)) return [];
+      const descriptor=labelFor(row.label)||labelFor(row.values[description]);
+      const measure=descriptor?(/単価/u.test(descriptor)?descriptor:"上乗せ単価（"+descriptor+"）"):"上乗せ単価";
+      return [[measure,...cells.map(value=>value||"—")]];
+    });
+    const breakdown=table(["形態",...entries.map(({label})=>label)],[
+      ["台数",...entries.map(({units})=>units==null?"—":number.format(units)+"台")],...data
+    ]);
+    breakdown.classList.add("bb-estimate-breakdown");
+    breakdown.setAttribute("aria-label","形態別の台数・上乗せ単価");
+    return breakdown;
+  }
   function estimateOverview(record) {
     const quote=record.estimate;
     const submitted=estimateAmount(record);
-    const counts=quote?.quantities??(record.lines.length?types.map(label=>({
-      label,units:totalUnits(record.lines.filter(line=>line.type===label))
-    })):[]);
     return container("bb-stack",
       container("bb-grid",
         container("box bb-kpi",el("span","提出金額","sub"),el("strong",submitted==null?"—":amount(submitted))),
-        container("box bb-kpi",el("span","形態別台数の合計","sub"),el("strong",counts.length?number.format(estimateUnits(record))+"台":"—"))),
+        container("box bb-kpi",el("span","形態別台数の合計","sub"),el("strong",hasEstimateUnits(record)?number.format(estimateUnits(record))+"台":"—"))),
       ...(quote?.fileName?[el("p","転記元　"+quote.fileName,"sub")]:[]),
-      el("h4","形態別台数"),
-      counts.length?table(counts.map(row=>row.label),[counts.map(row=>row.units==null?"—":number.format(row.units)+"台")]):
-        el("p","台数は未登録です。","sub"),
-      el("h4","形態別上乗せ単価"),
-      ...(quote?.surcharge?[table(["区分",...quote.surcharge.columns],quote.surcharge.rows.map(row=>[
-        row.label,...row.values.map(value=>typeof value==="number"?number.format(value)+"円":value)
-      ]))]:[el("p","上乗せ単価は未登録です。","sub")])
+      el("h4","形態別の台数・上乗せ単価"),estimateBreakdown(record)
     );
   }
   function estimateView(record) {
@@ -1404,6 +1570,7 @@
       ...(text(record.estimate?.other)?[el("h4","その他上乗せ"),el("p",record.estimate.other,"bb-wrap")]:[]));
   }
   function earlierCases(d,record,key,date) {
+    if(!key) return [];
     return d.cases.filter(row=>!row.archived&&row.customer===key&&row.id!==record.id&&
       (row.created<date||(row.created===date&&(!record.id||row.no.localeCompare(record.no,"ja",{numeric:true})<0))))
       .sort((a,b)=>b.created.localeCompare(a.created)||b.no.localeCompare(a.no,"ja",{numeric:true}));
@@ -1431,10 +1598,10 @@
     const combined=note===master||note.startsWith(master+separator)?note:[master,note].filter(Boolean).join(separator);
     return {combined,master};
   }
-  function estimateEditor(d,record,controls,submit,copy=false) {
+  function estimateEditor(d,record,controls,submit,history,copy=false) {
     const stripped=({attachmentId,fileName,...estimate})=>estimate;
     let lines=copy?[]:record.lines??[];
-    let draft=structuredClone(copy?{surcharge:record.estimate?.surcharge??null,other:record.estimate?.other??""}:record.estimate??{});
+    let draft=structuredClone(copy?{surcharge:estimateSurcharge(record),other:record.estimate?.other??""}:record.estimate??{});
     let original,manuallyChanged=false;
     const picker=caption(input("file"),"試算表Excelを選択");picker.accept=".xlsx";
     const status=el("p",undefined,"sub");status.setAttribute("role","status");
@@ -1467,46 +1634,57 @@
       }finally{if(reading===selection) submit.disabled=false;}
     };
     function applyPrior(previous) {
-      const relevant=previous?.estimate?.surcharge||text(previous?.estimate?.other);
-      if(!relevant){
+      const surcharge=previous?estimateSurcharge(previous):null;
+      if(!surcharge&&!text(previous?.estimate?.other)){
         status.textContent=previous?previous.no+" にコピーできる上乗せはありません。":"同じ顧客の前回商談がありません。";
         return;
       }
-      draft.surcharge=structuredClone(previous.estimate.surcharge??null);
-      other.value=previous.estimate.other??"";
+      draft.surcharge=structuredClone(surcharge);
+      other.value=previous.estimate?.other??"";
       manuallyChanged=true;
       draw();
       status.textContent=previous.no+" の形態別上乗せ単価とその他上乗せを反映しました。";
       changed();
     }
-    const compare=container("bb-stack");
-    const picks=caption(select([],""),"参照する過去商談");
-    const priorDetails=container("bb-stack");
-    const copyPrior=button("選んだ商談の上乗せをコピー",()=>applyPrior(consultation(d,picks.value)));
+    let past=[],selectedId="",limit=8;
+    const cards=caption(container("bb-past-cards"),"過去の商談一覧");cards.setAttribute("role","group");
+    const priorDetails=container("bb-stack bb-past-details");
+    const moreCases=button("過去の商談をさらに表示",()=>{limit+=8;drawCards();});
+    const copyPrior=button("選んだ商談の上乗せをコピー",()=>applyPrior(consultation(d,selectedId)));
     function drawPrior() {
-      const previous=consultation(d,picks.value);
-      copyPrior.disabled=!previous;
+      const previous=consultation(d,selectedId);
+      copyPrior.hidden=!previous;
+      copyPrior.disabled=Boolean(previous&&!estimateSurcharge(previous)&&!text(previous.estimate?.other));
+      for(const control of cards.querySelectorAll("button")) control.setAttribute("aria-pressed",String(control.dataset.caseId===selectedId));
       priorDetails.replaceChildren(...(previous?[
-        el("p",stageLabel(d,previous.phase)+(previous.loss?" ／ "+previous.loss:"")+
-          (previous.gap!==""&&previous.gap!=null?" ／ 金額差 "+(previous.gap==="不明"?"不明":amount(previous.gap)):"")),
+        ...(previous.loss?[el("p","失注理由　"+previous.loss+
+          (previous.gap!==""&&previous.gap!=null?" ／ 金額差 "+(previous.gap==="不明"?"不明":amount(previous.gap)):""))]:[]),
         estimateOverview(previous),
         ...(text(previous.estimate?.other)?[el("p","その他上乗せ　"+previous.estimate.other,"bb-wrap")]:[])
-      ]:[el("p","参照できる過去商談はありません。","sub")]));
+      ]:[el("p",controls.customer.value?"参照できる過去商談はありません。":"顧客を選択すると商談履歴が表示されます。","sub")]));
     }
-    function refreshPrior(){
-      const list=earlierCases(d,record,controls.customer.value,controls.created.value||today());
-      const current=picks.value;
-      picks.replaceChildren(...list.map(row=>{
-        const option=el("option",row.created+"　"+row.no+"　"+row.title);
-        option.value=row.id;return option;
+    function drawCards(){
+      cards.replaceChildren(...past.slice(0,limit).map(row=>{
+        const choice=button(undefined,()=>{selectedId=row.id;drawPrior();},"bb-past-card");
+        const submitted=estimateAmount(row);
+        choice.append(el("small",[row.created,row.no,stageLabel(d,row.phase)].filter(Boolean).join("　")),
+          el("strong",row.title),...(submitted==null?[]:[el("span","提出金額 "+amount(submitted),"sub")]));
+        choice.dataset.caseId=row.id;
+        return choice;
       }));
-      if(list.some(row=>row.id===current)) picks.value=current;
-      picks.hidden=!list.length;
-      copyPrior.hidden=!list.length;
+      cards.hidden=!past.length;
+      moreCases.hidden=limit>=past.length;
       drawPrior();
     }
-    picks.onchange=drawPrior;
-    compare.append(el("h4","過去商談の見積"),picks,priorDetails,copyPrior);
+    function refreshPrior(){
+      past=earlierCases(d,record,controls.customer.value,controls.created.value||today());
+      const index=past.findIndex(row=>row.id===selectedId);
+      if(index<0){selectedId=past[0]?.id??"";limit=8;}
+      drawCards();
+    }
+    const heading=el("h3","過去の商談");heading.id="bb-past-title";
+    history.setAttribute("aria-labelledby",heading.id);
+    history.append(heading,cards,moreCases,priorDetails,copyPrior);
     refreshPrior();
     draw();
     const tools=[picker];
@@ -1516,18 +1694,18 @@
       example.download="試算表-架空サンプル.xlsx";
       tools.push(example);
     }
-    const section=container("bb-stack bb-estimate-editor",el("h3","見積明細"),
-      container("bb-estimate-comparison",container("bb-stack",el("h4","今回の見積"),container("bb-tools",...tools),status,overview,notes),compare));
+    const section=container("bb-stack bb-estimate-editor",el("h3","今回の見積"),container("bb-tools",...tools),status,overview,notes);
     section.id="bb-estimate-editor";
     return {
       section,
       original:()=>original,refreshPrior,
-      copiedTerms(includeLines,includeExtra){
+      copiedTerms(includeLines,includeExtra,restoring=false){
         lines=includeLines?record.lines??[]:[];
-        if(!original){
+        if(!includeExtra) lines=lines.map(row=>({...row,extra:0}));
+        if(!original&&!restoring){
           const source=includeLines?stripped(record.estimate??{}):{};
           const retained={surcharge:draft.surcharge,other:other.value};
-          draft={...structuredClone(source),surcharge:includeExtra?retained.surcharge??record.estimate?.surcharge??null:null};
+          draft={...structuredClone(source),surcharge:includeExtra?retained.surcharge??estimateSurcharge(record):null};
           if(!includeExtra) other.value="";
           else if(!manuallyChanged&&!other.value) other.value=record.estimate?.other??"";
         }
@@ -1575,6 +1753,7 @@
       ["quoted","見積提出日","date",copy?"":record.quoted],
       ["quoteDue","見積提出期限日","date",copy?"":record.quoteDue],
       ["nextCheck","フォロー対象日","date",copy?"":record.nextCheck||followupDate(record,d)],
+      ["disposalMonth","廃棄予定月","month",copy?"":record.disposalMonth],
       ...policyFields(record),
       ...(saved?[
         ["quoteCheck","入庫照合（支払）","select",record.quoteCheck??"未確認",opts(checks)],
@@ -1590,6 +1769,7 @@
     ];
     openForm(saved?record.no+"　商談を編集":copy?"商談を複製":"商談を登録",details,async values=>{
       if (!values.title || !validDate(values.created) || !validMonth(values.priceMonth)) throw new Error("商談名・商談日・単価適用月を確認してください。");
+      if(values.disposalMonth&&!validMonth(values.disposalMonth)) throw new Error("廃棄予定月を確認してください。");
       if (values.phase===phases[1] && !values.quoted) throw new Error("見積回答待ちにするには、見積提出日を入力してください。");
       if (values.quoted && (!validDate(values.quoted) || values.quoted<values.created || values.quoted>today())) throw new Error("見積提出日は商談日から今日の範囲で指定してください。");
       if(values.quoteDue&&(!validDate(values.quoteDue)||values.quoteDue<values.created)) throw new Error("見積提出期限日は商談日以降を指定してください。");
@@ -1669,7 +1849,7 @@
       submittedId=entry.id;
       draftWriter.store({id:entry.id,updated:at});
       save("買取商談を保存しました。");
-    },(more,controls,submit,grid)=>{
+    },(more,controls,submit,grid,history)=>{
       const accountChoice=searchChoice(controls.customer,"顧客",masterRows.customers(d));
       const ownerChoice=searchChoice(controls.ownerId,"担当営業",[
         {id:"",label:""},...masterRows.people(d),
@@ -1685,8 +1865,7 @@
       const first=container("bb-fields bb-case-grid");
       const terms=container("bb-fields bb-case-grid");
       for(const child of [...grid.children]){
-        const name=child.querySelector("[name]")?.name;
-        (["customer","title","phase","ownerId","created","quoted","quoteDue","nextCheck","priceMonth"].includes(name)?first:terms).append(child);
+        (caseMainFields.includes(child.dataset.fieldId)?first:terms).append(child);
       }
       grid.className="bb-case-columns";
       grid.append(box("基本情報",first),box("買取条件",terms));
@@ -1726,7 +1905,8 @@
         return {account,prior};
       }
       const syncFollow=()=>{if(!manualFollow) controls.nextCheck.value=defaultFollow(controls.quoted.value,controls.customer.value);};
-      let autoTitle=controls.title.value,autoCarrier=controls.carrier.value;
+      let autoTitle=!saved||record.title===titleFor(record.customer,current)?controls.title.value:null;
+      let autoCarrier=controls.carrier.value;
       const tracked=["ownerId","factory","carrier","quotePaymentPolicy","serialCheckPolicy","memo"];
       const touched=new Set();
       for(const field of tracked){
@@ -1754,7 +1934,7 @@
         inheritedHint.textContent="顧客マスターを優先し、未設定の項目は前回商談から引き継ぎます。引き継いだ内容は編集できます。";
       }
       function updateTitle(){
-        if(isNew&&controls.title.value===autoTitle){
+        if(controls.title.value===autoTitle){
           autoTitle=titleFor(controls.customer.value,controls.created.value||today());
           controls.title.value=autoTitle;
           updateFullTitle();
@@ -1774,7 +1954,7 @@
       controls.nextCheck.onchange=()=>{manualFollow=Boolean(controls.nextCheck.value);syncFollow();};
       controls.quoted.onchange=syncFollow;
       inherit(refreshHints());
-      estimateForm=estimateEditor(d,record,controls,submit,copy);
+      estimateForm=estimateEditor(d,record,controls,submit,history,copy);
       if(copy){
         const lines=input("checkbox"),extra=input("checkbox"),notes=input("checkbox"),confirmed=input("checkbox");
         const include=readPreference("case-copy-options",{});
@@ -1829,7 +2009,7 @@
         autoTitle=recovered.autoTitle??autoTitle;
         autoCarrier=recovered.autoCarrier??autoCarrier;
         for(const field of recovered.touched??[]) touched.add(field);
-        if(copy) estimateForm.copiedTerms(copyOptions.lines.checked,copyOptions.extra.checked);
+        if(copy) estimateForm.copiedTerms(copyOptions.lines.checked,copyOptions.extra.checked,true);
         accountChoice.refresh();ownerChoice.refresh();updateFullTitle();refreshHints();estimateForm.refreshPrior();
       }
     },{d,scope:"cases",record,page:true,complete:()=>{
@@ -2024,46 +2204,46 @@
       button("＋ 商談を登録",()=>editCase(d),"primary")),settings.panel,
       el("p","全期間・全ステータスの商談　"+number.format(all.length)+"件","sub"),results);
   }
-  function pipeline(d) {
+  function pipeline(d,finished=false) {
     const stage=container("bb-stack");
     const toSearch=button("データ検索を開く",()=>{searchKind="cases";changeTab("search");});
-    stage.append(toolbar("買取ボード",button("商談一覧を開く",()=>changeTab("list")),toSearch,button("＋ 商談を登録",()=>editCase(d),"primary")));
-    let filter=boardFilters(d);
+    stage.append(toolbar(finished?"受付後ボード":"買取ボード",button("商談一覧を開く",()=>changeTab("list")),toSearch,
+      ...(!finished?[button("＋ 商談を登録",()=>editCase(d),"primary")]:[])));
+    let filter=finished?boardFilters(d):null;
     const query=caption(input("search",pipelineSearch),"商談番号・商談名で検索");
     query.placeholder="商談番号・商談名・顧客名";
     const scope=caption(select([["","全顧客"],...customers(d)],customerFilter),"顧客で絞り込み");
     const alertCount=d.cases.filter(row=>waiting(row,d)).length;
     const follow=button("回答待ちのアラート "+alertCount+"件",()=>{overdueOnly=!overdueOnly;renderBuyback();},"bb-alert");
     follow.setAttribute("aria-pressed",String(overdueOnly));
-    const filters=el("form",undefined,"box bb-panel bb-stack bb-board-filters");
-    const dateSpecs=[["dateKey","期間の基準日","select",filter.dateKey,dateChoices(d)],["from","開始日","date",filter.from],["until","終了日","date",filter.until]];
-    const {grid,controls,values}=fields(dateSpecs);
-    const message=el("p","","sub");
-    message.setAttribute("role","status");
-    const apply=el("button","絞り込みを適用","primary");apply.type="submit";
-    const reset=button("初期表示に戻す",()=>{
-      writePreference("closed-board",null);renderBuyback();
-    });
-    filters.onsubmit=event=>{
-      event.preventDefault();
-      const date=values();
-      if(date.from&&date.until&&date.from>date.until){message.textContent="開始日は終了日以前に設定してください。";return;}
-      filter={...date,defaults:false};
-      writePreference("closed-board",filter);
-      summarize();fill();
-    };
-    function summarize(){
-      message.textContent=filter.defaults?"初期表示は当月です。入庫日または商談状況の変更日で判定します。":
-        "適用中　"+(dateChoices(d).find(([id])=>id===filter.dateKey)?.[1]??"")+"　"+(filter.from||"開始指定なし")+" ～ "+(filter.until||"終了指定なし");
+    function periodControls(){
+      const filters=el("form",undefined,"box bb-panel bb-stack bb-board-filters");
+      const dateSpecs=[["dateKey","期間の基準日","select",filter.dateKey,dateChoices(d)],["from","開始日","date",filter.from],["until","終了日","date",filter.until]];
+      const {grid,values}=fields(dateSpecs);
+      const message=el("p","","sub");message.setAttribute("role","status");
+      const apply=el("button","絞り込みを適用","primary");apply.type="submit";
+      const reset=button("初期表示に戻す",()=>{
+        writePreference("closed-board",null);renderBuyback();
+      });
+      function summarize(){
+        message.textContent=filter.defaults?"初期表示は当月です。入庫日または商談状況の変更日で判定します。":
+          "適用中　"+(dateChoices(d).find(([id])=>id===filter.dateKey)?.[1]??"")+"　"+(filter.from||"開始指定なし")+" ～ "+(filter.until||"終了指定なし");
+      }
+      filters.onsubmit=event=>{
+        event.preventDefault();
+        const date=values();
+        if(date.from&&date.until&&date.from>date.until){message.textContent="開始日は終了日以前に設定してください。";return;}
+        filter={...date,defaults:false};
+        writePreference("closed-board",filter);
+        summarize();fill();
+      };
+      filters.append(grid,container("bb-tools",apply,reset),message);summarize();return filters;
     }
-    filters.append(grid,container("bb-tools",apply,reset),message);
-    stage.append(container("bb-tools bb-metrics",query,scope,follow));
-    function region(label){
-      const body=caption(container("bb-board"),label);body.tabIndex=0;body.setAttribute("role","region");return body;
-    }
-    const active=region("進行中の商談"),closed=region("入庫済・参考見積・失注の商談");
+    stage.append(container("bb-tools bb-metrics",query,scope,...(!finished?[follow]:[])));
+    const boardRegion=caption(container("bb-board"),finished?"入庫済・参考見積・失注の商談":"進行中の商談");
+    boardRegion.tabIndex=0;boardRegion.setAttribute("role","region");
     const receipts=new Map();
-    for(const row of d.receipts){
+    if(finished) for(const row of d.receipts){
       if(!receipts.has(row.caseId)) receipts.set(row.caseId,[]);
       receipts.get(row.caseId).push(row.date);
     }
@@ -2084,15 +2264,15 @@
         }
         return lane;
       }
-      active.replaceChildren(...(overdueOnly?[phases[1]]:phases.filter(phase=>!monthlyPhases.has(phase)))
-        .map(phase=>laneFor(phase,overdueOnly?visible.filter(row=>waiting(row,d)):visible)));
-      const periodRows=visible.filter(row=>monthlyPhases.has(row.phase)&&matchesBoardDates(d,row,filter,receipts));
-      closed.replaceChildren(...[...monthlyPhases].map(phase=>laneFor(phase,periodRows)));
+      const stages=finished?[...monthlyPhases]:overdueOnly?[phases[1]]:phases.filter(phase=>!monthlyPhases.has(phase));
+      const rows=finished?visible.filter(row=>monthlyPhases.has(row.phase)&&matchesBoardDates(d,row,filter,receipts)):
+        overdueOnly?visible.filter(row=>waiting(row,d)):visible;
+      boardRegion.replaceChildren(...stages.map(phase=>laneFor(phase,rows)));
     }
     query.oninput=()=>{pipelineSearch=query.value;fill();};
     scope.onchange=()=>{customerFilter=scope.value;fill();};
-    summarize();fill();
-    stage.append(box("進行中の商談（全期間）",active),box("入庫済・参考見積・失注",filters,closed));
+    fill();
+    stage.append(finished?box("入庫済・参考見積・失注",periodControls(),boardRegion):box("進行中の商談（全期間）",boardRegion));
     return stage;
   }
   function customerReceiptSummary(d,related){
@@ -2130,12 +2310,18 @@
     const form=$("buyback-form"),dialog=$("buyback-editor");
     const heading=el("h2",record.code+"　"+record.name);heading.id="buyback-dialog-title";
     const related=d.cases.filter(row=>row.customer===record.id).sort((a,b)=>b.created.localeCompare(a.created));
+    const log=d.activities.filter(row=>row.customer===record.id).sort((a,b)=>b.date.localeCompare(a.date));
     form.removeAttribute("data-board-editor");
     form.onsubmit=event=>event.preventDefault();
     form.replaceChildren(heading,container("bb-tools",button("顧客を編集",()=>editCustomer(d,record),"primary"),
-      button("＋ 商談",()=>editCase(d,{},record.id))),
-      customerDetails(d,record),...displayedExtras(d,"customers",record),el("h3","商談履歴"),
-      table(["商談日","商談番号・商談名","商談状況"],related.map(row=>[row.created,button(row.no+"　"+row.title,()=>openCase(d,row),"link"),stageLabel(d,row.phase)])),
+      button("＋ 商談",()=>editCase(d,{},record.id)),button("＋ 活動",()=>editActivity(d,{},record.id)),button("＋ 顧客周期",()=>editCycle(d,record))),
+      el("h3","登録情報"),customerDetails(d,record),...displayedExtras(d,"customers",record),el("h3","商談履歴"),
+      table(["商談日","商談番号・商談名","商談状況"],related.map(row=>[row.created,button(row.no+"　"+row.title,()=>openCase(d,row),"link"),stageLabel(d,row.phase)]),"商談はまだありません。"),
+      el("h3","活動履歴"),table(["活動日","種別","内容","次回予定"],log.map(x=>[
+        button(x.date,()=>editActivity(d,x),"link"),x.type,x.note,x.nextDate
+      ]),"活動履歴はまだありません。"),
+      el("h3","入庫実績（買取管理番号別）"),table(["買取管理番号","入庫日","商談番号","工場","総台数"],customerReceiptSummary(d,related),"入庫実績はまだありません。"),
+      customerCycles(d,record),
       container("actions bb-dialog-actions",archiveAction("customers",record),button("閉じる",()=>dialog.close())));
     if(!dialog.open) dialog.showModal();
     dialog.scrollTop=0;
@@ -2146,29 +2332,20 @@
     const output=container("bb-stack");
     function fill(page) {
       customerPage=page;
-      const matching=d.customers.filter(x=>normalized([x.code,x.name,x.group].join(" ")).includes(normalized(customerSearch)));
+      const matching=d.customers.filter(x=>normalized([x.code,x.name,x.group].join(" ")).includes(normalized(customerSearch))).sort(byCode);
       const visible=paged(matching,customerPage,fill);
       const accounts=visible.rows;
       const groups=Map.groupBy ? Map.groupBy(accounts,x=>x.group||"グループ未設定") : accounts.reduce((map,x)=>{
         const group=x.group||"グループ未設定";if(!map.has(group))map.set(group,[]);map.get(group).push(x);return map;
       },new Map());
       output.replaceChildren(visible.controls);
-      for (const [group,members] of groups) {
-        const section=box(group);
-        for (const record of members) {
-          const details=el("details",undefined,"bb-stack");
-          const related=d.cases.filter(x=>x.customer===record.id),log=d.activities.filter(x=>x.customer===record.id).sort((a,b)=>b.date.localeCompare(a.date));
-          details.append(el("summary",record.code+"　"+record.name+"　商談 "+related.length+"件"),customerDetails(d,record),
-            ...displayedExtras(d,"customers",record),
-            container("bb-tools",button("顧客を編集",()=>editCustomer(d,record)),button("＋ 商談",()=>editCase(d,{},record.id)),button("＋ 活動",()=>editActivity(d,{},record.id)),button("＋ 顧客周期",()=>editCycle(d,record)),archiveAction("customers",record)),
-            table(["商談番号・商談名","工程"],related.map(x=>[button(x.no+"　"+x.title,()=>openCase(d,x),"link"),x.phase]),"商談はまだありません。"),
-            table(["活動日","種別","内容","次回予定"],log.map(x=>[button(x.date,()=>editActivity(d,x),"link"),x.type,x.note,x.nextDate]),"活動履歴はまだありません。"),
-            el("h3","入庫実績（買取管理番号別）"),
-            table(["買取管理番号","入庫日","商談番号","工場","総台数"],customerReceiptSummary(d,related),"入庫実績はまだありません。"),
-            customerCycles(d,record));
-          section.append(details);
-        }
-        output.append(section);
+      const dealCounts=new Map();
+      for(const row of d.cases) dealCounts.set(row.customer,(dealCounts.get(row.customer)??0)+1);
+      for(const [group,members] of groups){
+        const list=table(["顧客コード","顧客名","商談件数"],
+          members.map(record=>[record.code,button(record.name,()=>openCustomer(d,record),"link"),dealCounts.get(record.id)??0]));
+        list.classList.add("bb-customer-index");
+        output.append(box(group,list));
       }
       if (!accounts.length) output.append(el("p","該当する顧客はありません。","sub"));
     }
@@ -2439,7 +2616,7 @@
     return container("bb-stack",toolbar("入庫・支払照合",picker,button("支払照合CSV",()=>paymentCsv(d,inMonth))),upload,
       box("当月の入庫と支払照合",table(["商談","予定／累計","当月入庫","差異（累計）","見積／上乗せ","確認状況"],rows.map(row=>{
         const {deal,plan,current,actual,diff}=row;
-        return [button(deal.no+"　"+row.account?.name,()=>editCase(d,deal),"link"),(diff===null?"未登録":plan)+" ／ "+actual+"台",current+"台",
+        return [button(deal.no+"　"+row.account?.name,()=>openCase(d,deal),"link"),(diff===null?"未登録":plan)+" ／ "+actual+"台",current+"台",
           diff===null?"予定なし":el("span",(diff>0?"+":"")+diff+"台",diff?"pill over":"pill done"),
           estimateAmount(deal)==null?"未登録":amount(estimateAmount(deal))+" ／ "+(estimateExtra(deal)==null?"—":amount(estimateExtra(deal))),
           button((deal.quoteCheck??"未確認")+"／製番 "+(deal.serialCheck??"未確認"),()=>checkPayment(d,row))];
@@ -2648,7 +2825,7 @@
     return box("月別商談状況・前年同月比較",tools,el("p","商談日で集計し、現在の工程を表示します。前年の当時点を再現する集計は履歴移行後に確認します。","sub"),
       container("bb-tools",button("工程別集計CSV",()=>boardCsv.download("商談集計-"+caseMonth+".csv",[labels,...rows])),
         button("商談明細CSV",()=>boardCsv.download("商談明細-"+caseMonth+".csv",[detailHeaders,...details]))),
-      table(labels,rows),table(detailHeaders,records.map((x,index)=>[button(x.no,()=>editCase(d,x),"link"),...details[index].slice(1)])));
+      table(labels,rows),table(detailHeaders,records.map((x,index)=>[button(x.no,()=>openCase(d,x),"link"),...details[index].slice(1)])));
   }
   function reports(d) {
     const modes=[["monthly","月別入庫・支払前照合"],["caseMonth","月別商談・前年同月"],["uncollected","未入庫・工場別"],["inactive","一定期間動きなし"],["noQuote","一定期間見積提出なし"],["noIntake","3か月入庫なし"],["visits","3か月訪問なし"],["follow","見積の回答待ち超過"],["loss","失注分析"],["activities","活動・次回予定"],["customers","顧客CSV取り込み"]];
@@ -2663,7 +2840,7 @@
       const rows=intakeRows(d,inMonth);
       section.append(box(inMonth+" の入庫・支払前照合",container("bb-tools",picker,button("CSVを出力",()=>paymentCsv(d,inMonth))),
         el("p","入庫 "+rows.length+"件 ／ "+number.format(rows.reduce((sum,x)=>sum+x.current,0))+"台","sub"),
-        table(["商談","顧客","当月入庫台数","照合状況"],rows.map(({deal,account,current})=>[button(deal.no+"　"+deal.title,()=>editCase(d,deal),"link"),account?.name,current,deal.quoteCheck??"未確認"]))));
+        table(["商談","顧客","当月入庫台数","照合状況"],rows.map(({deal,account,current})=>[button(deal.no+"　"+deal.title,()=>openCase(d,deal),"link"),account?.name,current,deal.quoteCheck??"未確認"]))));
     } else if (report==="caseMonth"||report==="uncollected") {
       section.append(caseReport(d,report));
     } else if (["inactive","visits","noIntake","noQuote"].includes(report)) {
@@ -2683,7 +2860,7 @@
     } else if (report==="follow") {
       const rows=d.cases.filter(row=>waiting(row,d)).sort((a,b)=>a.quoted.localeCompare(b.quoted));
       section.append(box("回答待ちのアラート",table(["商談","顧客","提出日","操作"],rows.map(x=>[
-        button(x.no+"　"+x.title,()=>editCase(d,x),"link"),customerName(d,x.customer),x.quoted,followupCopy(d,x)
+        button(x.no+"　"+x.title,()=>openCase(d,x),"link"),customerName(d,x.customer),x.quoted,followupCopy(d,x)
       ]))));
     } else if (report==="loss") {
       const candidates=d.cases.filter(x=>lossPhases.includes(x.phase));
@@ -2699,7 +2876,7 @@
       const values=rows.map(x=>[x.no,x.phase,customerName(d,x.customer),x.loss,x.competitor,x.gap??"",x.lossNote]);
       section.append(box("失注・参考見積り",container("bb-tools",period,account,competitor,button("CSVを出力",()=>boardCsv.download("失注・参考見積り.csv",[labels,...values]))),
         table(["理由","件数"],lossReasons.map(reason=>[reason,rows.filter(x=>x.loss===reason).length]))),
-        box("明細",table(labels,rows.map((x,index)=>[button(x.no+"　"+x.title,()=>editCase(d,x),"link"),...values[index].slice(1)]))));
+        box("明細",table(labels,rows.map((x,index)=>[button(x.no+"　"+x.title,()=>openCase(d,x),"link"),...values[index].slice(1)]))));
     } else if (report==="customers") {
       section.append(importer("顧客マスターのCSV取り込み",customerHeaders,["09001","架空の検証店舗","検証グループ","","","","","",""],
         (current,csv)=>"顧客 "+importCustomers(current,csv)+"件を追加しました。"));
@@ -2772,7 +2949,7 @@
         return box(name,el("p",[record?.area,record?.observed,record?.notes].filter(Boolean).join("　"),"bb-wrap"),
           button(record?"競合情報を編集":"競合情報を追加",()=>editCompetitor(d,record??{name})),
           table(["商談","顧客","理由","金額差"],linked.map(row=>[
-            button(row.no+"　"+row.title,()=>editCase(d,row),"link"),customerName(d,row.customer),row.loss||"未入力",
+            button(row.no+"　"+row.title,()=>openCase(d,row),"link"),customerName(d,row.customer),row.loss||"未入力",
             typeof row.gap==="number"?amount(row.gap):row.gap||"未入力"
           ])));
       }),...(!names.length?[el("p","競合情報はまだありません。","sub")]:[]));
@@ -3378,7 +3555,7 @@
     box("項目別条件（AND検索）",andList),fieldsPanel,
     box("検索結果の集計",group,analysis),box("データ一覧",result));
   }
-  const tabs={pipeline,list:dealList,corporations:corporationMaster,customers:customerMaster,prices:priceMaster,intake,transport,reports,search:searchRecords,carriers,settings,notices,work,competition,excel:excelImport,archive:recycleBin};
+  const tabs={pipeline,finished:d=>pipeline(d,true),list:dealList,corporations:corporationMaster,customers:customerMaster,prices:priceMaster,intake,transport,reports,search:searchRecords,carriers,settings,notices,work,competition,excel:excelImport,archive:recycleBin};
   const controls=$("buyback-tabs").querySelectorAll("[data-buyback]");
   function renderBuyback() {
     const current=data();

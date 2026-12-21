@@ -149,12 +149,35 @@ html.team-auth-pending .shell{visibility:hidden}
 .bb-setting-tabs [aria-pressed=true]{color:#184998;border-color:#90afe4;background:#eaf2ff}
 .bb-settings-grid .bb-table{min-width:0}
 .bb-settings-grid .bb-table input[type=text]{min-width:90px;padding:6px}
-.bb-field-name{display:grid;gap:1px}
-.bb-field-name small,.bb-display small{color:var(--muted);font-size:.75rem}
+.bb-display small{color:var(--muted);font-size:.75rem;white-space:nowrap}
 .bb-settings-grid .bb-display,.bb-rank{flex-wrap:nowrap}
 .bb-rank button{padding:4px 6px}
 .bb-settings-grid>section>.scroll{max-height:63dvh;overflow:auto;margin-top:10px}
-.bb-settings-grid>section>.scroll th{position:sticky;top:0;z-index:1}
+.bb-settings-grid>section>.scroll thead th{position:sticky;top:0;z-index:1}
+.bb-field-order{border:1px solid var(--line);border-radius:8px}
+.bb-field-order .bb-display{gap:3px}
+.bb-field-order .bb-table :is(th,td):first-child{width:45px}
+.bb-field-order .bb-table :is(th,td):nth-child(2){width:54px}
+.bb-field-order .bb-table th:is(:first-child,:last-child){white-space:nowrap}
+.bb-field-order .bb-table th:last-child{min-width:38px}
+.bb-field-order .bb-table .bb-field-order-group{background:#eef3f9;color:#385472;font-size:.8rem}
+.bb-field-order td{transition:background .12s ease}
+.bb-field-order tr:has(.bb-field-grip:hover) td{background:#f0f5fd}
+.bb-field-grip{display:grid;place-items:center;width:30px;height:32px;padding:0;border:1px solid transparent;background:transparent;
+  color:#617b99;cursor:grab;touch-action:none;user-select:none}
+.bb-field-grip::before,.bb-field-drag-preview::before{content:"";display:block;width:12px;height:18px;flex:none;
+  background:radial-gradient(circle,currentColor 1.45px,transparent 1.85px) 0 0/6px 6px}
+.bb-field-grip:is(:hover,:focus-visible){background:#e2edff;border-color:#afc4e4;color:#1e4d86}
+.bb-field-order tr[data-dragging] td{background:#ecf3ff;color:#547496}
+.bb-field-order tr[data-dragging] .bb-field-grip{cursor:grabbing;color:#1e4d86}
+.bb-field-order tr[data-drop-at="before"] td{box-shadow:inset 0 2px #2869c7}
+.bb-field-order tr[data-drop-at="after"] td{box-shadow:inset 0 -2px #2869c7}
+.bb-field-drag-preview{position:fixed;z-index:20;transform:translateY(-50%);pointer-events:none;
+  display:flex;align-items:center;gap:10px;padding:8px 12px;color:#204d82;background:#edf4ff;
+  border:1px solid #a8c2e7;border-radius:8px;box-shadow:0 6px 16px #1b386733;font-size:.9rem;font-weight:650;overflow-wrap:anywhere}
+@media(pointer:coarse){.bb-field-grip{width:34px;height:40px}}
+@media(max-width:560px){.bb-field-order .bb-table :is(th,td){padding-inline:5px}}
+@media(prefers-reduced-motion:reduce){.bb-field-order td{transition:none}}
 .bb-settings-actions{justify-content:flex-end}
 .bb-settings-actions .link{margin-right:auto}
 .bb-method-label{border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin:0}
@@ -163,18 +186,39 @@ html.team-auth-pending .shell{visibility:hidden}
 .bb-condition{display:grid;grid-template-columns:minmax(130px,1fr) minmax(100px,.55fr) minmax(110px,1fr) auto;gap:7px;align-items:center}
 .bb-condition>*{min-width:0}
 .bb-board-filters label,.bb-case-grid label{min-width:0}
-.bb-estimate-comparison,.bb-detail-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.bb-estimate-comparison>div{min-width:0}
-.bb-estimate-comparison>div+div,.bb-detail-value{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.bb-case-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,.55fr);gap:14px;align-items:start}
+.bb-case-workspace>:first-child{container-type:inline-size}
+.bb-case-past{grid-column:2;grid-row:1 / span 2}
+.bb-past-cards{display:grid;gap:7px;max-height:276px;overflow:auto;overscroll-behavior:contain;padding:4px}
+.bb-past-card{display:grid;gap:3px;min-width:0;padding:8px 10px;text-align:start;overflow-wrap:anywhere}
+.bb-past-card small{color:#48617b;font-size:.76rem}
+.bb-past-card[aria-pressed=true]{border-color:#7c9ad0;background:#eef4ff;color:#204f97}
+.bb-past-details{border-top:1px solid var(--line);padding-top:10px}
+.bb-past-details .bb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bb-past-details .bb-kpi{padding:8px}
+.bb-past-details .bb-kpi strong{font-size:1.13rem;overflow-wrap:anywhere}
+.bb-estimate-breakdown .bb-table{width:max-content;min-width:100%}
+.bb-estimate-breakdown .bb-table :is(th,td){white-space:nowrap}
+.bb-estimate-breakdown .bb-table td:first-child{max-width:11rem;white-space:normal}
+.bb-estimate-breakdown .bb-table th:first-child,.bb-estimate-breakdown .bb-table td:first-child{
+  position:sticky;inset-inline-start:0;z-index:1;background:#f6f8fc}
+.bb-case-page .bb-stack h4{margin:0;color:#243b53}
+.bb-case-past .bb-estimate-breakdown .bb-table{font-size:.76rem}
+.bb-case-past .bb-estimate-breakdown .bb-table :is(th,td){padding:6px 5px}
+.bb-case-past .bb-estimate-breakdown .bb-table td:first-child{max-width:88px}
+.bb-customer-index .bb-table{min-width:0}
+.bb-detail-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.bb-detail-value{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .bb-detail-values{margin:0}
 .bb-detail-value dt{color:var(--muted);font-size:.85rem}
 .bb-detail-value dd{margin:3px 0 0;overflow-wrap:anywhere}
-#buyback-content>div[hidden],.bb-estimate-comparison [hidden]{display:none}
+#buyback-content>div[hidden]{display:none}
 .bb-danger{color:#922634;border-color:#dfb6bc}
 .bb-danger:hover{background:#fcf0f2}
 .bb-danger-solid{color:#fff;background:#9d2938;border-color:#9d2938;font-weight:700}
 .bb-danger-solid:not(:disabled):hover{background:#7c1e2b}
 .bb-danger-solid:disabled{color:#586473;background:#e9edf1;border-color:#c9d2dc;cursor:not-allowed}
+@container(max-width:640px){.bb-case-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1080px){.bb-case-workspace{display:flex;flex-direction:column;align-items:stretch}}
 @media(max-width:920px){.bb-settings-grid,.bb-case-columns{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:720px){.bb-estimate-comparison{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.bb-case-grid,.bb-condition,.bb-detail-values{grid-template-columns:minmax(0,1fr)}}
