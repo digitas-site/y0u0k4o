@@ -197,6 +197,11 @@ html.team-auth-pending .shell{visibility:hidden}
 .bb-past-details .bb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .bb-past-details .bb-kpi{padding:8px}
 .bb-past-details .bb-kpi strong{font-size:1.13rem;overflow-wrap:anywhere}
+.bb-manual-surcharge{border:1px solid var(--line);min-width:0;padding:10px;border-radius:8px}
+.bb-manual-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(66px,.6fr) auto;gap:6px;align-items:center}
+.bb-attachment-action{display:flex;align-items:center;gap:6px;max-width:100%}
+.bb-attachment-action>button:first-child{text-align:start;overflow-wrap:anywhere;min-width:0}
+.bb-attachment-action>button:last-child{flex:none}
 .bb-estimate-breakdown .bb-table{width:max-content;min-width:100%}
 .bb-estimate-breakdown .bb-table :is(th,td){white-space:nowrap}
 .bb-estimate-breakdown .bb-table td:first-child{max-width:11rem;white-space:normal}

@@ -70,18 +70,12 @@ const genieeImport = (() => {
       const skip=(row,message)=>{counts.skipped++;warn(row,message);};
 
       if(type==="receipts"){
-        const accounts=duplicateIndex(draft.customers,x=>x.code);
-        const deals=duplicateIndex(draft.cases,x=>x.no);
         const candidates=[];
         for(const item of batch){
           if(item["台数"]==="0"&&Number(item["買取金額"])===0){
             skip(item,"台数と買取金額が0の明細");continue;
           }
-          const account=accounts.get(key(item["顧客コード"]));
-          if(!account){skip(item,"顧客コードが未登録または重複しています。");continue;}
-          const old=deals.get(key(item["備考１"]));
-          const mapped=old&&old.customer===account.id?old.no:"";
-          candidates.push({...item,"商談番号":item["商談番号"]||mapped});
+          candidates.push(item);
         }
         const rejected=new Set();
         for(const issue of importReceipts(draft,candidates,true)){
