@@ -112,5 +112,6 @@ const workbookTools = (() => {
     if(!rows.length) throw new Error("元データに取り込める入庫明細がありません。");
     return {name,rows,ignored:info.data.length-rows.length};
   }
-  return {open,sheet,value,inbound};
+  const emptyInbound=row=>row["台数"]==="0"&&Number(row["買取金額"]??"")===0;
+  return {open,sheet,value,inbound,emptyInbound};
 })();

@@ -72,7 +72,7 @@ const genieeImport = (() => {
       if(type==="receipts"){
         const candidates=[];
         for(const item of batch){
-          if(item["台数"]==="0"&&Number(item["買取金額"])===0){
+          if(workbookTools.emptyInbound(item)){
             skip(item,"台数と買取金額が0の明細");continue;
           }
           candidates.push(item);
@@ -165,6 +165,12 @@ const genieeImport = (() => {
             destination:r["工場住所"]??"",load:r["内容"]??"",fee:/^\d+$/.test(fee)?Number(fee):0,
             inboundDate:row.dates["入庫日"]?.day??"",dropoff:row.dates["搬入日"]?.day??"",
             note:[r["備考"],r["回収先TEL担当"],r["車両重量・数"],r["その他支払"]].filter(Boolean).join("\n")};
+          if(row.dates["作成日時"]?.day&&!existing?.requestDate) values.requestDate=row.dates["作成日時"].day;
+          if(existing?.stops?.length){
+            for(const field of ["caseId","carrierId","carrier","pickup","time","address","destination","load","fee","dropoff","note"]){
+              values[field]=existing[field];
+            }
+          }
         }
         if(existing){
           if(JSON.stringify(existing.source)===JSON.stringify(row.source)&&

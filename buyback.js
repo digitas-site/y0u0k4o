@@ -22,6 +22,7 @@
   let carrierFilter="";
   let transportSearch="";
   let receiptDraft=null;
+  let receiptReviewPage=0;
   let transportMonth=today().slice(0,7);
   let transportPeriod="pickup";
   let customerFilter="";
@@ -280,7 +281,7 @@
   }
   function detailValues(entries){
     const list=el("dl",undefined,"bb-detail-values");
-    for(const [label,value] of entries) list.append(container("bb-detail-value",el("dt",label),el("dd",value||"—","bb-wrap")));
+    for(const [label,value] of entries) list.append(container("bb-detail-value",el("dt",label),el("dd",populated(value)?String(value):"—","bb-wrap")));
     return list;
   }
   function orderControls(grid,order=[]){
@@ -999,6 +1000,47 @@
     }
     order.onchange=draw;draw();panel.append(order,result);return panel;
   }
+  function dealFieldValue(d,row,id,account=customer(d,row.customer)){
+    switch(id){
+      case "customer": return account?.name??"顧客未登録";
+      case "phase": return stageLabel(d,row.phase);
+      case "ownerId": return row.ownerId?assignee(row.ownerId):row.holder;
+      case "nextCheck": return row.nextCheck||followupDate(row,d);
+      case "quotePaymentPolicy": case "serialCheckPolicy": return purchasePolicy(row,id);
+      case "gap": return typeof row.gap==="number"?amount(row.gap):row.gap;
+      default: return row[id];
+    }
+  }
+  function customerContext(account,deal){
+    return [
+      ["customerCode","顧客コード",account?.code],["customerMemo","顧客の注意事項",account?.memo],
+      ["payment","支払方法",customerPayment(account,"payment")],["paymentTiming","お支払いタイミング",customerPayment(account,"paymentTiming")],
+      ["checkNote","照合メモ",deal.checkNote]
+    ];
+  }
+  function dealExtraValue(d,row,field){
+    const value=fieldValueLabel(d,field,row.additional?.[field.id]);
+    return [value,...(row.additionalHistory?.[field.id]??[]).map(item=>"変更前の値　"+item)].filter(Boolean).join("\n");
+  }
+  function caseDetailFields(d,record){
+    const layout=fieldLayout(d,"cases");
+    const account=customer(d,record.customer);
+    const standard=new Map(standardDefinitions("cases"));
+    const additional=new Map(extraFields(d,"cases").map(field=>[field.id,field]));
+    const sections=new Map(formSections.cases.map(([id])=>[id,[]]));
+    for(const id of orderedFields("cases",layout)){
+      if(layout.hidden.includes(id)) continue;
+      const field=additional.get(id);
+      const label=field?.label??settingFieldName(layout,id,standard.get(id));
+      const value=field?dealExtraValue(d,record,field):dealFieldValue(d,record,id,account);
+      sections.get(fieldGroup("cases",layout,id)).push([label,value]);
+    }
+    const context=customerContext(account,record).filter(([, ,value])=>populated(value));
+    return container("bb-stack",...formSections.cases.flatMap(([id,label])=>{
+      const entries=sections.get(id);
+      return entries.length?[box(label,detailValues(entries))]:[];
+    }),...(context.length?[box("顧客マスターと照合情報",detailValues(context.map(([,label,value])=>[label,value])))]:[]));
+  }
   function openCase(d,record,target="") {
     if(!record) return;
     const editable=role!=="factory";
@@ -1015,23 +1057,10 @@
     }
     const heading=el("h2",record.no+"　"+record.title);heading.id="buyback-dialog-title";
     const jump=id=>document.getElementById(id)?.scrollIntoView({block:"start"});
-    const account=customer(d,record.customer);
-    const terms=[
-      ["商談日",record.created],["担当営業",record.ownerId?assignee(record.ownerId):record.holder],["搬入先工場",record.factory],
-      ["運送業者",record.carrier],["見積提出期限日",record.quoteDue],["見積提出日",record.quoted],["フォロー対象日",record.nextCheck],
-      ["廃棄予定月",record.disposalMonth],["単価適用月",record.priceMonth],
-      ["顧客コード",account?.code],["顧客の注意事項",account?.memo],
-      ["入庫照合（支払）",record.quoteCheck],["入庫照合（製番）",record.serialCheck],["照合メモ",record.checkNote],
-      ["競合名",record.competitor],["金額差",typeof record.gap==="number"?amount(record.gap):record.gap],["失注の補足",record.lossNote],
-      ["元の見積依頼メールのURL",record.sourceMail],
-      ["支払方法",customerPayment(account,"payment")],["お支払いタイミング",customerPayment(account,"paymentTiming")],
-      ...Object.entries(purchasePolicies).map(([id,[label]])=>[label,purchasePolicy(record,id)]),
-      ["失注理由",record.loss],["商談メモ",record.memo]
-    ].filter(([,value])=>text(value));
     form.replaceChildren(heading,el("p",customerName(d,record.customer)+" ／ "+stageLabel(d,record.phase),"sub"),
       container("bb-tools",...(editable?[button("商談を編集",()=>editCase(d,record),"primary")]:[]),
         button("商談履歴へ",()=>jump("bb-case-timeline")),button("商談チャットへ",()=>openCase(data(),consultation(data(),record.id),"bb-case-chat"))),
-      detailValues(terms),...displayedExtras(d,"cases",record),estimateView(record),caseReceipts(d,record),
+      caseDetailFields(d,record),estimateView(record),caseReceipts(d,record),
       caseTimeline(d,record),discussion(d,record),attachments(record,editable),
       ...(editable?[container("bb-tools",button("この商談から新規作成",()=>editCase(d,record,"",true)),
         button("活動を記録",()=>editActivity(d,{},record.customer,record.id)),button("運送依頼を作成",()=>editTransport(d,{},record.id)))]:[]),
@@ -1600,7 +1629,8 @@
       return prices.length===1?prices[0]:prices.map(price=>number.format(price)+"円").join(" / ");
     })}]};
   }
-  function estimateBreakdown(record){
+  const estimateForms=["P","G","W","S","非"];
+  function estimateBreakdownRows(record){
     const quote=record.estimate;
     const counts=quote?.quantities?.length?quote.quantities:record.lines.length?types.map(label=>({
       label,units:totalUnits(record.lines.filter(line=>line.type===label))
@@ -1611,7 +1641,8 @@
     const cellValue=value=>typeof value==="number"?number.format(value)+"円":text(value);
     const labelFor=value=>text(value).replace(/^\d+行目$|^[A-Z]+列$/iu,"").replace(/[A-Z]+列(?:の)?/giu,"").trim();
     const values=surcharge?.rows.filter(row=>row!==shapeHeader)??[];
-    const columns=new Map(counts.map(row=>[normalized(row.label),{label:row.label,units:row.units}]));
+    const columns=new Map(surcharge?.source==="manual"?estimateForms.map(label=>[normalized(label),{label}]):[]);
+    for(const row of counts) columns.set(normalized(row.label),{label:row.label,units:row.units});
     for(const [index,column] of (surcharge?.columns??[]).entries()){
       if(index===description||!values.some(row=>text(row.values[index]))) continue;
       const label=labelFor(shapeHeader?.values[index])||labelFor(column);
@@ -1621,7 +1652,7 @@
       entry.index=index;columns.set(key,entry);
     }
     const entries=[...columns.values()];
-    if(!entries.length) return el("p","台数・上乗せ単価は未登録です。","sub");
+
     const data=values.flatMap(row=>{
       const cells=entries.map(({index})=>cellValue(row.values[index]));
       if(cells.every(value=>!value)) return [];
@@ -1629,8 +1660,13 @@
       const measure=descriptor?(/単価/u.test(descriptor)?descriptor:"上乗せ単価（"+descriptor+"）"):"上乗せ単価";
       return [[measure,...cells.map(value=>value||"—")]];
     });
+    return {entries,prices:data};
+  }
+  function estimateBreakdown(record){
+    const {entries,prices}=estimateBreakdownRows(record);
+    if(!entries.length) return el("p","台数・上乗せ単価は未登録です。","sub");
     const breakdown=table(["形態",...entries.map(({label})=>label)],[
-      ["台数",...entries.map(({units})=>units==null?"—":number.format(units)+"台")],...data
+      ["台数",...entries.map(({units})=>units==null?"—":number.format(units)+"台")],...prices
     ]);
     breakdown.classList.add("bb-estimate-breakdown");
     breakdown.setAttribute("aria-label","形態別の台数・上乗せ単価");
@@ -1692,43 +1728,55 @@
     other.oninput=()=>{manuallyChanged=true;};
     const notes=el("label","その他上乗せ");notes.append(other);
     const changed=()=>other.dispatchEvent(new Event("case-draft-change",{bubbles:true}));
-    function readManual(surcharge) {
-      return surcharge?.source==="manual"?{rows:surcharge.columns.map((label,index)=>({label,value:String(surcharge.rows[0].values[index]??"")})),modified:true}:null;
-    }
-    let manual=copy?null:readManual(draft.surcharge);
+    const resolveManual=(surcharge,entry)=>{
+      const shapeHeader=surcharge?.rows.find(row=>row.values.some(value=>text(value)==="形態"));
+      const values=surcharge?.rows.find(row=>row!==shapeHeader&&row.values.some(value=>typeof value==="number"))?.values??[];
+      const labels=shapeHeader?.values??surcharge?.columns??[];
+      const existing=new Map(labels.map((label,index)=>[normalized(label),values[index]]));
+      const restored=new Map(entry?.rows.map(row=>[normalized(row.label),row.value]));
+      return {rows:estimateForms.map(label=>{
+        const key=normalized(label);
+        return {label,value:text(restored.get(key)??existing.get(key))};
+      }),modified:entry?.modified??false};
+    };
+    let manual=(!copy&&draft.surcharge?.source==="manual")?resolveManual(draft.surcharge):null;
     const manualControls=el("fieldset",undefined,"bb-stack bb-manual-surcharge");
-    const manualList=container("bb-stack");
+    const manualList=container("bb-manual-values");
     const manualToggle=button("上乗せ単価を直接入力",()=>{
-      manual=readManual(draft.surcharge)??{rows:[{label:"",value:""}],modified:false};
+      manual=resolveManual(draft.surcharge);
       drawManual();manualList.querySelector("input")?.focus();changed();
     });
     function manualValue(strict){
-      const inUse=manual.rows.filter(row=>text(row.label)||text(row.value));
-      const valid=inUse.filter(row=>text(row.label)&&/^-?\d+$/.test(row.value)&&Number.isSafeInteger(Number(row.value)));
-      if(strict&&valid.length!==inUse.length) throw new Error("直接入力の形態と整数の上乗せ単価を確認してください。");
-      if(strict&&new Set(valid.map(row=>normalized(row.label))).size!==valid.length) throw new Error("直接入力に同じ形態が複数あります。");
-      return valid.length?{source:"manual",columns:valid.map(row=>text(row.label)),rows:[{label:"",values:valid.map(row=>Number(row.value))}]}:null;
+      const inUse=manual.rows.filter(row=>row.value!==""||row.invalid);
+      const valid=inUse.filter(row=>!row.invalid&&/^-?\d+$/.test(row.value)&&Number.isSafeInteger(Number(row.value)));
+      if(strict&&valid.length!==inUse.length) throw new Error("上乗せ単価は円単位の整数で入力してください。");
+      const previous=draft.surcharge?.source==="manual"?draft.surcharge:null;
+      const legacy=(previous?.columns??[]).flatMap((label,index)=>estimateForms.includes(text(label).normalize("NFKC"))?[]:
+        [{label,value:previous.rows[0]?.values[index]??""}]);
+      if(!valid.length&&!legacy.length) return null;
+      const values=new Map(valid.map(row=>[row.label,Number(row.value)]));
+      return {source:"manual",columns:[...estimateForms,...legacy.map(row=>row.label)],rows:[{label:"",values:[
+        ...estimateForms.map(label=>values.get(label)??""),...legacy.map(row=>row.value)
+      ]}]};
     }
     const currentEstimate=(strict=false)=>manual?.modified?{...draft,surcharge:manualValue(strict)}:draft;
     const draw=()=>overview.replaceChildren(estimateOverview({lines,estimate:currentEstimate()}));
-    function editManual(){
-      manual.modified=true;manuallyChanged=true;draw();changed();
-    }
     function drawManual(){
       manualControls.hidden=!manual;manualToggle.hidden=!!manual;
       if(!manual) return;
-      manualList.replaceChildren(...manual.rows.map((row,index)=>{
-        const label=caption(input("text",row.label),"形態 "+(index+1));label.placeholder="形態";label.maxLength=30;
-        const value=caption(input("number",row.value),"上乗せ単価（円） "+(index+1));value.step="1";value.placeholder="円";
-        label.oninput=()=>{row.label=label.value;editManual();};
-        value.oninput=()=>{row.value=value.value;editManual();};
-        const remove=caption(button("外す",()=>{manual.rows.splice(index,1);drawManual();editManual();}),"形態 "+(index+1)+"を外す");
-        return container("bb-manual-line",label,value,remove);
+      manualList.replaceChildren(...manual.rows.map(row=>{
+        const label=el("label",row.label);
+        const value=caption(input("number",row.value),row.label+"の上乗せ単価（円）");
+        value.step="1";value.placeholder="—";
+        value.oninput=()=>{
+          row.value=value.value;row.invalid=value.validity.badInput;
+          manual.modified=true;manuallyChanged=true;draw();changed();
+        };
+        label.append(value);return label;
       }));
     }
-    manualControls.append(el("legend","形態別上乗せ単価を入力"),manualList,container("bb-tools",
-      button("＋ 形態を追加",()=>{manual.rows.push({label:"",value:""});drawManual();manualList.lastElementChild.querySelector("input").focus();changed();}),
-      button("直接入力を取り消す",()=>{manual=null;drawManual();draw();changed();})));
+    manualControls.append(el("legend","形態別上乗せ単価（円）"),manualList,
+      button("直接入力を取り消す",()=>{manual=null;drawManual();draw();changed();}));
     drawManual();
     let selection=0;
     picker.onchange=async()=>{
@@ -1818,7 +1866,7 @@
       restore(estimate,file,entry){
         if(estimate===undefined&&entry===undefined) return;
         if(estimate!==undefined){draft=estimate;other.value=estimate.other??"";original=file;}
-        if(entry!==undefined) manual=entry;
+        if(entry!==undefined) manual=entry?resolveManual(draft.surcharge,entry):null;
         manuallyChanged=true;
         if(file) status.textContent="下書きから試算表を復元しました。 "+file.name;
         drawManual();draw();refreshPrior();
@@ -2226,13 +2274,13 @@
       return true;
     }catch{return false;}
   }
-  function columnSettings(name,columns,draw){
+  function columnSettings(name,columns,draw,defaults=columns.map(([id])=>id)){
     const panel=el("details",undefined,"box bb-panel bb-inline-details");
     const content=container("bb-tools");
     const stored=readPreference(name,[]);
     const order=Array.isArray(stored)?stored:[];
     let visible=order.filter(id=>columns.some(([key])=>key===id));
-    if(!visible.length) visible=columns.map(([id])=>id);
+    if(!visible.length) visible=[...defaults];
     const feedback=el("p",undefined,"sub");feedback.setAttribute("role","status");
     function update(fields){
       visible=fields;
@@ -2254,9 +2302,11 @@
         up.disabled=index===0;down.disabled=index===visible.length-1;hide.disabled=visible.length===1;
         const row=el("li");row.append(container("bb-tools",up,down,el("span",label),hide));list.append(row);
       }
-      const add=caption(select([["","列を追加"],...columns.filter(([id])=>!visible.includes(id))],""),"表示列を追加");
+      const options=columns.filter(([id])=>!visible.includes(id));
+      const add=caption(select([["",options.length?"追加する列を選択":"すべての列を表示中"],...options],""),"表示列を追加");
+      add.disabled=!options.length;
       add.onchange=()=>{if(add.value) update([...visible,add.value]);};
-      content.replaceChildren(list,add,button("初期の列に戻す",()=>update(columns.map(([id])=>id))));
+      content.replaceChildren(container("bb-tools",add,button("初期の列に戻す",()=>update([...defaults]))),list);
     }
     panel.append(el("summary","表示列と順番"),content,feedback);show();
     return {panel,columns:columnsFor()};
@@ -2282,13 +2332,44 @@
   function dealList(d) {
     const results=container("bb-stack");
     const all=[...d.cases].sort((a,b)=>b.created.localeCompare(a.created)||b.no.localeCompare(a.no,"ja",{numeric:true}));
+    const layout=fieldLayout(d,"cases");
+    const accounts=new Map(d.customers.map(row=>[row.id,row]));
+    const breakdowns=new Map();
+    const breakdown=row=>{
+      if(!breakdowns.has(row.id)) breakdowns.set(row.id,estimateBreakdownRows(row));
+      return breakdowns.get(row.id);
+    };
+    const forms=new Map([...estimateForms,...types].map(label=>[normalized(label),label]));
+    for(const row of all){
+      if(!row.estimate?.surcharge&&!row.estimate?.quantities?.length) continue;
+      for(const {label} of breakdown(row).entries) if(!forms.has(normalized(label))) forms.set(normalized(label),label);
+    }
+    const renderUnits=value=>value==null?"":number.format(value)+"台";
+    const shapePrice=(row,key)=>{
+      const {entries,prices}=breakdown(row);
+      const cells=entries.flatMap(({label},index)=>normalized(label)===key?prices.flatMap(([measure,...values])=>
+        values[index]&&values[index]!=="—"?[{measure,value:values[index]}]:[]):[]);
+      return cells.map(({measure,value})=>cells.length>1?measure+"："+value:value).join(" ／ ");
+    };
+    const ids={ownerId:"owner",quoteDue:"due"};
     const columns=[
-      ["customer","顧客",row=>customerName(d,row.customer)],["phase","商談状況",row=>stageLabel(d,row.phase)],
-      ["created","商談日",row=>row.created],["units","台数",estimateUnits],
-      ["owner","担当営業",row=>row.ownerId?assignee(row.ownerId):row.holder],["factory","搬入先工場",row=>row.factory],
-      ["amount","提出金額",row=>estimateAmount(row)==null?"—":amount(estimateAmount(row))],
-      ["due","見積提出期限日",row=>row.quoteDue],["carrier","運送業者",row=>row.carrier]
+      ...standardDefinitions("cases").map(([id,label])=>[ids[id]??id,settingFieldName(layout,id,label),row=>dealFieldValue(d,row,id,accounts.get(row.customer))]),
+      ...customerContext(null,{}).map(([id,label],index)=>[id,label,row=>customerContext(accounts.get(row.customer),row)[index][2]]),
+      ["no","商談番号",row=>row.no],
+      ["units","台数",row=>hasEstimateUnits(row)?renderUnits(estimateUnits(row)):""],
+      ["amount","提出金額",row=>estimateAmount(row)==null?"":amount(estimateAmount(row))],
+      ["estimateSource","転記元（試算表）",row=>row.estimate?.fileName],
+      ["surcharge","形態別上乗せ単価",row=>breakdown(row).entries.flatMap(({label})=>{
+        const value=shapePrice(row,normalized(label));return value?[label+"："+value]:[];
+      }).join(" ／ ")],
+      ["otherSurcharge","その他上乗せ",row=>row.estimate?.other],
+      ...[...forms].flatMap(([key,label])=>[
+        ["estimateUnits:"+key,label+"の台数",row=>renderUnits(breakdown(row).entries.find(entry=>normalized(entry.label)===key)?.units)],
+        ["estimateSurcharge:"+key,label+"の上乗せ（試算表・手入力）",row=>shapePrice(row,key)]
+      ]),
+      ...extraFields(d,"cases").map(field=>["extra:"+field.id,field.label,row=>dealExtraValue(d,row,field)])
     ];
+    const defaults=["customer","phase","created","units","owner","factory","amount","due","carrier"];
     let shown;
     function fill(page){
       pipelinePage=page;
@@ -2297,7 +2378,7 @@
         button(row.no+"　"+row.title,()=>openCase(d,row),"link"),...shown.map(([, ,get])=>get(row))
       ])),visible.controls);
     }
-    const settings=columnSettings("case-columns",columns,next=>{shown=next;fill(pipelinePage);});
+    const settings=columnSettings("case-columns",columns,next=>{shown=next;fill(pipelinePage);},defaults);
     shown=settings.columns;fill(pipelinePage);
     return container("bb-stack",toolbar("商談一覧",button("データ検索を開く",()=>{searchKind="cases";changeTab("search");}),
       button("＋ 商談を登録",()=>editCase(d),"primary")),settings.panel,
@@ -2495,6 +2576,8 @@
     const rows=Array.isArray(csv)?csv:records(csv,receiptColumns,receiptRequired);
     const keys=new Map(d.receipts.map(x=>[normalized(x.slip)+"\0"+normalized(x.line),x]));
     const additions=[],enrichments=new Map(),transfers=new Map(),phaseFixes=new Map(),direct=new Map(),errors=[];
+    const directById=new Map();
+    const savedDirect=new Map(d.cases.filter(row=>row.directKey).map(row=>[row.directKey,row]));
     const match=receiptCaseMatcher(d);
     const casesById=new Map(d.cases.map(row=>[row.id,row]));
     const accountsByCode=new Map();
@@ -2506,11 +2589,11 @@
     let next=d.next;
     for (const [index,row] of rows.entries()) {
       try {
-      const rowNumber=row.excelRow??index+2;
+      const rowNumber=row.excelRow??row.csvRow??index+2;
       const error=message=>new Error(rowNumber+"行目　"+message);
       const account=accountsByCode.get(receiptLookupKey(row["顧客コード"]));
       if(!account) throw error("顧客コードが見つからないか、重複しています。");
-      const no=text(row["商談番号"]),slip=row["買取管理番号"],line=row["明細番号"],date=row["入庫日"],factory=row["工場"],item=row["機種名"];
+      const no=text(row.chosenDeal||row["商談番号"]),slip=row["買取管理番号"],line=row["明細番号"],date=row["入庫日"],factory=row["工場"],item=row["機種名"];
       if (!slip||!line||!factory||!item||!validDate(date)||date>today()) throw error("買取管理番号・明細番号・入庫日・工場・機種名を確認してください。");
       const units=integer(row["台数"],rowNumber+"行目の台数",100000);
       if (!units) throw error("台数は1以上にしてください。");
@@ -2528,7 +2611,7 @@
         throw error("システム金額と上乗せ額の合計が買取金額と一致しません。");
       const key=normalized(slip)+"\0"+normalized(line);
       const prior=keys.get(key);
-      const oldDeal=prior&&(casesById.get(prior.caseId)??[...direct.values()].find(item=>item.id===prior.caseId));
+      const oldDeal=prior&&(casesById.get(prior.caseId)??directById.get(prior.caseId));
       let deal=match(account.code,no||row["備考１"]);
       if (no) {
         if (!deal||deal.customer!==account.id) throw error("顧客コードと商談番号の組み合わせが一致しません。");
@@ -2537,7 +2620,7 @@
       if (!deal) {
         const signature=account.id+"\u001f"+normalized(slip);
         const legacySignature=account.id+"\0"+normalized(slip);
-        const stored=d.cases.find(x=>x.directKey===signature||x.directKey===legacySignature);
+        const stored=savedDirect.get(signature)??savedDirect.get(legacySignature);
         deal=stored??direct.get(signature);
         if (!deal && !prior) {
           let assigned;
@@ -2545,7 +2628,7 @@
           reserved.add(assigned);
           deal={id:uid(),no:assigned,customer:account.id,title:"見積なし入庫 "+slip,phase:phases[5],created:date,moved:date,
             quoted:"",priceMonth:isoMonth(date),holder:"",memo:"入庫実績の取込から作成",lines:[],directKey:signature};
-          direct.set(signature,deal);
+          direct.set(signature,deal);directById.set(deal.id,deal);
         }
         if (!deal) throw error("取り込み済みの明細です。既存の商談番号を指定してください。");
       }
@@ -2577,9 +2660,12 @@
     d.cases.unshift(...direct.values());
     for(const [record,fields] of enrichments) Object.assign(record,fields);
     const added=new Set();
+    const audited=new Set();
     for(const {record,deal} of additions){
       if(transfers.has(record)) continue;
-      markReceived(d,deal,"入庫実績取込 "+record.slip+" / "+record.line);
+      if(!audited.has(deal.id)){
+        markReceived(d,deal,"入庫実績取込 "+record.slip+" / "+record.line);audited.add(deal.id);
+      }
       d.receipts.push(record);added.add(record);
     }
     const affected=new Set();
@@ -2594,7 +2680,7 @@
     }
     const updated=[...new Set([...enrichments.keys(),...transfers.keys(),...phaseFixes.keys()])].filter(row=>!added.has(row)).length;
     const first=added.values().next().value??transfers.keys().next().value??phaseFixes.keys().next().value;
-    return {count:added.size,updated,linked:transfers.size,skipped:rows.length-added.size-updated,direct:[...direct.values()].filter(deal=>d.cases.includes(deal)).length,month:first?isoMonth(first.date):""};
+    return {count:added.size,updated,linked:transfers.size,skipped:rows.length-added.size-updated,direct:direct.size,month:first?isoMonth(first.date):""};
   }
   function receiptLookupKey(value){
     return normalized(value).replace(/^0+(?=\d+$)/u,"");
@@ -2702,33 +2788,51 @@
       const isWorkbook=/\.xlsx$/i.test(file.name);
       if(!isWorkbook&&file.size>2e6){notice.textContent="2 MB以下のCSVを選んでください。";return;}
       load.disabled=true;
+      receiptReviewPage=0;
       try {
         if(isWorkbook){
-          await prepareWorkbook(file,"receipts");changeTab("excel");
+          await prepareWorkbook(file,"receipts");
+          const workbook=workbookTools.inbound(excelSource);
+          if(!workbook){changeTab("excel");return;}
+          receiptDraft=workbook.rows;excelSource=null;excelMap={};renderBuyback();
         } else {
-          receiptDraft=records(await file.text(),receiptColumns,receiptRequired);renderBuyback();
+          receiptDraft=records(await file.text(),receiptColumns,receiptRequired).map((row,index)=>({...row,csvRow:index+2}));renderBuyback();
         }
       } catch(issue){notice.textContent=issue.message;load.disabled=false;}
     },"primary");
     const section=box("入庫実績の取り込み",
-      el("p","Excel（.xlsx）またはCSVを選び、入庫明細を確認します。","sub"),
+      el("p","元データのExcel（.xlsx）をそのまま選べます。CSVひな形は入庫明細をCSVで用意する場合に使います。読み込み後、照合結果を確認して取り込みを確定してください。","sub"),
       container("bb-tools",picker,load,
         button("CSVひな形",()=>boardCsv.download("入庫実績-ひな形.csv",[receiptHeaders,example]))),notice);
     if (!receiptDraft) return section;
-    const errors=importReceipts(d,receiptDraft,true);
-    const fromWorkbook=receiptDraft.some(row=>row.excelRow);
-    const rowNumber=(issue,row)=>row.excelRow??issue.index+2;
+    const draft=receiptDraft;
+    const fromWorkbook=draft.some(row=>row.excelRow);
+    const rowNumber=row=>row.excelRow??row.csvRow;
+    const candidates=draft.filter(row=>!workbookTools.emptyInbound(row));
+    const errors=importReceipts(d,candidates,true);
+    const issues=new Map(errors.map(({index,message})=>[candidates[index],message]));
+    for(const row of draft) if(workbookTools.emptyInbound(row)) issues.set(row,"台数と買取金額が0のため対象外");
+    const eligible=candidates.filter(row=>!issues.has(row));
     const match=receiptCaseMatcher(d);
     const existing=new Map(d.receipts.map(row=>[normalized(row.slip)+"\0"+normalized(row.line),row]));
     const links=new Map(d.cases.map(deal=>[deal.id,deal]));
-    const matched=row=>match(row["顧客コード"],row["商談番号"]||row["備考１"]);
+    const matched=row=>match(row["顧客コード"],row.chosenDeal||row["商談番号"]||row["備考１"]);
+    const previousDeal=row=>links.get(existing.get(normalized(row["買取管理番号"])+"\0"+normalized(row["明細番号"]))?.caseId);
+    const linked=eligible.filter(row=>{
+      const deal=matched(row)??previousDeal(row);
+      return deal&&!deal.directKey;
+    });
+    const excluded=draft.length-candidates.length;
+    section.append(el("p",number.format(draft.length)+"明細を読み込みました。取込対象 "+number.format(eligible.length)+
+      "明細（商談と照合済み "+number.format(linked.length)+"明細 ／ 見積なし入庫 "+number.format(eligible.length-linked.length)+
+      "明細）。要修正 "+number.format(errors.length)+"明細 ／ 台数・買取金額ともに0の対象外 "+number.format(excluded)+"明細。","sub"));
     const unmatched=new Map();
-    for(const [index,row] of receiptDraft.entries()){
-      const previous=links.get(existing.get(normalized(row["買取管理番号"])+"\0"+normalized(row["明細番号"]))?.caseId);
-      if(row["商談番号"]||matched(row)||(previous&&!previous.directKey)) continue;
+    for(const row of eligible){
+      const previous=previousDeal(row);
+      if(row["商談番号"]||(!row.chosenDeal&&matched(row))||(previous&&!previous.directKey)) continue;
       const key=JSON.stringify([receiptLookupKey(row["顧客コード"]),row["買取管理番号"]]);
       if(!unmatched.has(key)) unmatched.set(key,[]);
-      unmatched.get(key).push(index);
+      unmatched.get(key).push(row);
     }
     if(unmatched.size){
       const output=container("bb-stack");
@@ -2739,48 +2843,59 @@
         if(!candidateDeals.has(deal.customer)) candidateDeals.set(deal.customer,[]);
         candidateDeals.get(deal.customer).push(deal);
       }
-      const groups=[...unmatched.values()].filter(indices=>candidateDeals.has(accounts.get(receiptLookupKey(receiptDraft[indices[0]]["顧客コード"]))?.id));
+      const groups=[...unmatched.values()].filter(rows=>candidateDeals.has(accounts.get(receiptLookupKey(rows[0]["顧客コード"]))?.id));
       const draw=page=>{
         const visible=paged(groups,page,draw);
-        output.replaceChildren(table(["顧客コード","買取管理番号","明細数","紐づけ先"],visible.rows.map(indices=>{
-          const row=receiptDraft[indices[0]],account=accounts.get(receiptLookupKey(row["顧客コード"]));
+        output.replaceChildren(table(["顧客コード","買取管理番号","明細数","紐づけ先"],visible.rows.map(rows=>{
+          const row=rows[0],account=accounts.get(receiptLookupKey(row["顧客コード"]));
           const deals=candidateDeals.get(account.id);
-          const pick=caption(select([["","指定なし（見積なし入庫）"],...deals.map(deal=>[deal.no,deal.no+"　"+deal.title])],""),"紐づけ先 "+row["買取管理番号"]);
+          const pick=caption(select([["","指定なし（見積なし入庫）"],...deals.map(deal=>[deal.no,deal.no+"　"+deal.title])],row.chosenDeal??""),"紐づけ先 "+row["買取管理番号"]);
           pick.onchange=()=>{
-            if(!pick.value) return;
-            for(const index of indices) receiptDraft[index]["商談番号"]=pick.value;
+            receiptReviewPage=page;
+            for(const entry of rows) entry.chosenDeal=pick.value;
             renderBuyback();
           };
-          return [row["顧客コード"],row["買取管理番号"],indices.length,pick];
+          return [row["顧客コード"],row["買取管理番号"],rows.length,pick];
         })),visible.controls);
       };
       if(groups.length){
-        draw(0);
-        section.append(box("商談番号を照合できなかった明細",el("p","既存商談に入庫を登録する場合、買取管理番号ごとに選択できます。","sub"),output));
+        draw(receiptReviewPage);
+        section.append(box("商談番号を照合できなかった明細",el("p","買取管理番号ごとに、同じ顧客の既存商談を選べます。指定しない明細は顧客マスターに「見積なし入庫」として登録します。","sub"),output));
       }
     }
-    const fix=(issue,row)=>{
-      openForm(rowNumber(issue,row)+"行目を修正",receiptColumns.map(key=>[key,key,key.endsWith("日")?"date":"text",row[key]]),values=>{
-        receiptDraft[issue.index]={...row,...values};renderBuyback();
+    const headings=[fromWorkbook?"Excel行":"CSV行","顧客コード","商談番号","買取管理番号・明細","内容"];
+    const issueRows=(row,message)=>[rowNumber(row),row["顧客コード"],row["商談番号"],row["買取管理番号"]+" / "+row["明細番号"],message];
+    const fix=row=>{
+      openForm(rowNumber(row)+"行目を修正",receiptColumns.map(key=>[key,key,key.endsWith("日")?"date":"text",row[key]]),values=>{
+        Object.assign(row,values,{chosenDeal:""});renderBuyback();
       });
     };
-    if (errors.length) section.append(table([fromWorkbook?"Excel行":"CSV行","顧客コード","商談番号","買取管理番号・明細","内容","操作"],errors.map(issue=>{
-      const row=receiptDraft[issue.index];
-      return [rowNumber(issue,row),row["顧客コード"],row["商談番号"],row["買取管理番号"]+" / "+row["明細番号"],issue.message,button("修正",()=>fix(issue,row))];
-    })));
-    const commit=button("確認済みの入庫実績を取り込む",()=>{
+    if(issues.size){
+      const output=container("bb-stack");
+      const draw=page=>{
+        const visible=paged(errors,page,draw);
+        output.replaceChildren(table([...headings,"操作"],visible.rows.map(({index,message})=>{
+          const row=candidates[index];return [...issueRows(row,message),button("修正",()=>fix(row))];
+        })),visible.controls);
+      };
+      if(errors.length) draw(0);
+      section.append(box("要修正・対象外の明細",button("確認事項CSV",()=>boardCsv.download("入庫実績-確認事項.csv",[
+        headings,...[...issues].map(([row,message])=>issueRows(row,message))
+      ])),output));
+    }
+    const commit=button(errors.length?"取込対象の "+number.format(eligible.length)+" 明細を取り込む":"確認済みの入庫実績を取り込む",()=>{
       try {
-        const out=importReceipts(data(),receiptDraft);
-        receiptDraft=null;
+        const out=importReceipts(data(),eligible);
+        receiptDraft=errors.length?candidates.filter(row=>issues.has(row)):null;
+        receiptReviewPage=0;
         if (out.month) inMonth=out.month;
         save("取り込み "+out.count+"明細、"+(out.updated?"既存更新 "+out.updated+"明細、":"")+
-          (out.linked?"商談を紐づけ直し "+out.linked+"明細、":"")+"登録済み "+out.skipped+"明細、見積なし入庫 "+out.direct+"件。");
+          (out.linked?"商談を紐づけ直し "+out.linked+"明細、":"")+"登録済み "+out.skipped+"明細、見積なし入庫 "+out.direct+"件。"+
+          (issues.size?" 確定対象外 "+issues.size+"明細。":""));
       } catch(issue){notice.textContent=issue.message;}
     },"primary");
-    commit.disabled=errors.length>0;
-    section.append(el("p",receiptDraft.length+"明細を読み込みました。商談番号が一致 "+receiptDraft.filter(matched).length+
-      "明細。要修正 "+errors.length+"明細。","sub"),
-      container("bb-tools",commit,button("読み込みを取り消す",()=>{receiptDraft=null;renderBuyback();})));
+    commit.disabled=!eligible.length;
+    section.append(container("bb-tools",commit,button("読み込みを取り消す",()=>{receiptDraft=null;receiptReviewPage=0;renderBuyback();})));
     return section;
   }
   function viewReceipt(d,row) {
@@ -2850,81 +2965,297 @@
         details.map(x=>[x.date,button(x.slip+" / "+x.line,()=>viewReceipt(d,x),"link"),consultation(d,x.caseId)?.no,x.factory,x.item,x.units,
           ...receiptMoney.map(([,key])=>x[key]==null?"":amount(x[key]))]))));
   }
+  const transportSettlement=["チャーター金額","システム金額","チャーター－システム金額の差額請求書","運賃以外支払（出庫・人工代等）","その他"];
+  const transportExtras=["人工代","高速代（引取先→工場）","案件前後の高速代","その他"];
+  const transportInternal=["立替","一部立替","リプロ負担","システム支払","請求書","その他"];
+  const transportStopKinds={pickup:"積込",dropoff:"荷降し"};
+  const transportSenderFields=[["company","差出人の会社名","text"],["phone","差出人の電話番号","tel"],["fax","差出人のFAX番号","tel"]];
+  function transportSource(record,name){
+    const key=value=>normalized(value).replace(/[:：]+$/u,"");
+    return text(Object.entries(record.source??{}).find(([label])=>key(label)===key(name))?.[1]);
+  }
+  function transportCarrier(d,record){
+    const selectedCarrier=selected(d.carriers,record.carrierId);
+    if(selectedCarrier) return selectedCarrier;
+    const matching=d.carriers.filter(item=>normalized(item.name)===normalized(record.carrier));
+    return matching.length===1?matching[0]:undefined;
+  }
+  function transportStops(d,record,deal){
+    if(Array.isArray(record.stops)&&record.stops.length) return structuredClone(record.stops);
+    const account=customer(d,deal?.customer);
+    return [
+      {kind:"pickup",date:record.pickup??today(),time:record.time,
+        company:transportSource(record,"回収場所名")||account?.name,address:transportSource(record,"回収先住所")||record.address||account?.address,
+        phone:account?.phone,contact:account?.contact},
+      {kind:"dropoff",date:record.dropoff,company:deal?.factory,address:record.destination,
+        note:transportSource(record,"工場℡/担当")}
+    ];
+  }
+  function transportRouteEditor(initial){
+    let stops=initial;
+    let readers=[];
+    const list=container("bb-stack bb-transport-route");
+    const values=()=>readers.map(read=>read());
+    function insert(index,kind){
+      stops=values();stops.splice(index,0,{kind});draw(index);
+    }
+    function move(index,delta){
+      stops=values();
+      const [entry]=stops.splice(index,1);
+      stops.splice(index+delta,0,entry);draw(index+delta);
+    }
+    function draw(focusIndex){
+      readers=[];
+      const cards=[];
+      const gap=index=>container("bb-tools bb-route-insert",
+        ...Object.entries(transportStopKinds).map(([kind,label])=>caption(button("＋ "+label,()=>insert(index,kind)),
+          (index===0?"先頭に":index===stops.length?"末尾に":index+"番目の次に")+label+"を追加")));
+      list.replaceChildren(gap(0));
+      const counts={pickup:0,dropoff:0};
+      stops.forEach((stop,index)=>{
+        const name=transportStopKinds[stop.kind]+String(++counts[stop.kind]);
+        const {grid,controls,values:read}=fields([
+          ["date","日付","date",stop.date],["time","時間（頃）","time",stop.time],
+          ["truck","車両重量・種類","text",stop.truck],["vehicles","車両台数","number",stop.vehicles],
+          ["company","会社名・拠点名","text",stop.company],["address","住所","text",stop.address],
+          ["phone","TEL","tel",stop.phone],["contact","担当","text",stop.contact],
+          ["note","フリースペース","textarea",stop.note]
+        ]);
+        for(const control of Object.values(controls)){
+          const label=control.parentElement.textContent.trim();
+          caption(control,name+"の"+label);
+        }
+        controls.vehicles.min="1";controls.vehicles.max="9999";
+        grid.classList.add("bb-route-fields");
+        const up=caption(button("上へ",()=>move(index,-1)),name+"を上へ移動");
+        const down=caption(button("下へ",()=>move(index,1)),name+"を下へ移動");
+        up.disabled=index===0;down.disabled=index===stops.length-1;
+        const remove=caption(button("削除",()=>{
+          stops=values();stops.splice(index,1);draw(Math.min(index,stops.length-1));
+        }),name+"を削除");
+        remove.disabled=stops.length===1;
+        const card=el("fieldset",undefined,"bb-route-card");
+        card.append(el("legend",name),grid,container("bb-tools",up,down,remove));
+        readers.push(()=>({kind:stop.kind,preset:stop.preset,...read()}));cards.push(controls.date);
+        list.append(card,gap(index+1));
+      });
+      cards[focusIndex]?.focus();
+    }
+    draw();
+    return {panel:box("積込・荷降しの順番",list),values,reset(next){stops=next;draw();}};
+  }
+  function transportSingleChoice(name,label,choices,value){
+    const panel=el("fieldset",undefined,"bb-transport-expenses");
+    const options=[["","未選択"],...opts(choices)].map(([id,title])=>{
+      const field=input("radio",id);field.name=name;field.checked=id===(value??"");
+      const wrap=el("label",undefined,"bb-check");wrap.append(field,el("span",title));
+      return {field,wrap};
+    });
+    panel.append(el("legend",label),container("bb-tools",...options.map(item=>item.wrap)));
+    return {panel,value:()=>options.find(item=>item.field.checked)?.field.value??""};
+  }
+  function editTransportSender(d){
+    openForm("運送依頼書の差出人設定",transportSenderFields.map(([key,label,type])=>[key,label,type,d.settings.transportSender?.[key]]),values=>{
+      d.settings.transportSender=values;
+      save("運送依頼書の差出人を保存しました。");
+    },more=>more.append(el("p","ここで登録した情報が、新しい運送依頼書の会社名・TEL・FAXに入ります。","sub")));
+  }
   function editTransport(d,record={},caseId="") {
     if (!d.cases.length&&!record.id) {editCase(d);return;}
     const initial=record.caseId??(caseId||d.cases[0]?.id||"");
-    const deal=consultation(d,initial),acc=customer(d,deal?.customer);
-    const preferred=record.carrier??deal?.carrier??acc?.carrier;
+    const deal=consultation(d,initial),account=customer(d,deal?.customer);
+    const preferred=record.carrier??deal?.carrier??account?.carrier;
+    const provider=transportCarrier(d,{...record,carrier:preferred});
+    let defaultStops=transportStops(d,record,deal);
+    const route=transportRouteEditor(defaultStops.map((stop,index)=>({...stop,preset:record.id?undefined:index})));
+    const expenseChecks=transportExtras.map(label=>{
+      const field=input("checkbox");field.checked=(record.expenseKinds??[]).includes(label);
+      const wrap=el("label",undefined,"bb-check");wrap.append(field,el("span",label));
+      return {label,field,wrap};
+    });
+    const expenses=el("fieldset",undefined,"bb-transport-expenses");
+    expenses.append(el("legend","運賃外支払の内訳（複数選択可）"),container("bb-tools",...expenseChecks.map(entry=>entry.wrap)));
+    const sender=record.sender??d.settings.transportSender??{};
+    const settlement=record.settlement??transportSource(record,"運賃清算");
+    const settlementOptions=[...new Set([...transportSettlement,...(settlement?[settlement]:[])])];
+    const letterSender=fields(transportSenderFields.map(([key,label,type])=>[key,label,type,sender[key]]));
+    const paymentChoice=transportSingleChoice("transport-settlement","運賃精算の方法（1つ）",settlementOptions,settlement);
+    const paymentFields=fields([["note","運賃精算の備考","textarea",record.note]]);
+    const vehicleFields=fields([["vehicleCompany","社名","text",record.vehicleCompany],["vehicle","車番","text",record.vehicle],
+      ["driver","運転手名","text",record.driver],["phone","電話番号","tel",record.phone],["vehicleNote","手配車両の備考","textarea",record.vehicleNote]]);
+    const internalChoice=transportSingleChoice("transport-internal","精算処理（1つ）",transportInternal,record.internalSettlement);
+    const internalFields=fields([["advanceCarrier","立替業者","text",record.advanceCarrier??preferred],["internalNote","社内用備考","textarea",record.internalNote]]);
     let savedId;
     openForm(record.id?"運送依頼を編集":"運送依頼を登録",[
       ["caseId","商談","select",initial,[["","未紐づけ"],...cases(d)],!record.id],
-      ["carrierId","運送会社マスター","select",record.carrierId??d.carriers.find(x=>normalized(x.name)===normalized(preferred))?.id??"",
-        [["","マスターから選択"],...d.carriers.map(x=>[x.id,[x.code,x.name].filter(Boolean).join("　")])]],
+      ["carrierId","運送会社マスター","select",provider?.id??"",[["","マスターから選択"],...d.carriers.map(item=>[item.id,item.name])]],
       ["carrier","運送会社名","text",preferred,null,true],
-      ["pickup","引取日","date",record.pickup??today(),null,true],["time","時刻","time",record.time],
-      ["address","引取先","text",record.address??acc?.address,null,!record.sourceId],
-      ["destination","搬入先","text",record.destination??deal?.factory,null,!record.sourceId],["load","引取内容","text",record.load??(deal&&hasEstimateUnits(deal)?number.format(estimateUnits(deal))+"台":""),null,!record.sourceId],
-      ["fee","運賃（円）","number",record.fee??0,null,true],
-      ["driver","ドライバー名","text",record.driver],["vehicle","車番","text",record.vehicle],["phone","ドライバー連絡先","tel",record.phone],
-      ["note","連絡事項","textarea",record.note]
+      ["carrierContact","宛先の担当者","text",record.carrierContact??provider?.contact],
+      ["requestDate","依頼日","date",record.requestDate||today(),null,true],
+      ["dispatcher","依頼書の担当（記入者）","text",record.dispatcher??(transportSource(record,"依頼書作成者")||operator(d))],
+      ["load","引取内容","text",record.load??(deal&&hasEstimateUnits(deal)?number.format(estimateUnits(deal))+"台":"")],
+      ["fee","運賃（円）","number",record.fee??0,null,true]
     ],values=>{
-      const company=selected(d.carriers,values.carrierId);
-      if(company) values.carrier=company.name;
-      if (!values.carrier||!validDate(values.pickup)||(!record.sourceId&&(!values.address||!values.destination||!values.load))) throw new Error("運送業者・引取日・引取先・搬入先・引取内容を入力してください。");
-      values.fee=integer(values.fee,"運賃");
+      const stopRows=route.values().map(({preset,...stop})=>stop);
+      const first=stopRows.find(row=>row.kind==="pickup");
+      if(!values.carrier||!validDate(values.requestDate)||!first||!validDate(first.date)) throw new Error("運送会社名・依頼日・最初の積込日を入力してください。");
+      if(!record.id&&!(first.company||first.address)) throw new Error("最初の積込先の会社名または住所を入力してください。");
+      for(const [index,row] of stopRows.entries()){
+        if(row.date&&!validDate(row.date)) throw new Error((index+1)+"番目の場所の日付を確認してください。");
+        if(row.vehicles){
+          const count=integer(row.vehicles,"車両台数",9999);
+          if(!count) throw new Error("車両台数は1以上で入力してください。");
+          row.vehicles=count;
+        }
+      }
+      const dropoff=stopRows.find(row=>row.kind==="dropoff");
       const entry=record.id?record:{id:uid()};
-      Object.assign(entry,values);
+      const company=selected(d.carriers,values.carrierId);
+      const {company:senderCompany,phone:senderPhone,fax:senderFax}=letterSender.values();
+      const internal=internalFields.values();
+      const {note}=paymentFields.values();
+      const {vehicleCompany,driver,vehicle,phone,vehicleNote}=vehicleFields.values();
+      Object.assign(entry,values,{carrier:company?.name??values.carrier,fee:integer(values.fee,"運賃"),
+        sender:{company:senderCompany,phone:senderPhone,fax:senderFax},stops:stopRows,
+        pickup:first.date,time:first.time,address:first.address||first.company,
+        dropoff:dropoff?.date??"",destination:dropoff?.address||dropoff?.company||"",
+        settlement:paymentChoice.value(),expenseKinds:expenseChecks.filter(item=>item.field.checked).map(item=>item.label),note,
+        vehicleCompany,driver,vehicle,phone,vehicleNote,internalSettlement:internalChoice.value(),...internal});
       if(!record.id) d.transport.push(entry);
       savedId=entry.id;
       save("運送依頼を保存しました。");
     },(more,controls)=>{
+      const master=searchChoice(controls.carrierId,"運送会社マスター",masterRows.carriers(d));
       carrierSuggestions(d,controls.carrier);
+      const users=el("datalist");users.id="bb-transport-dispatchers";
+      users.append(...[...new Set(profiles().map(person=>person.label))].filter(Boolean).map(name=>{const choice=el("option");choice.value=name;return choice;}));
+      controls.dispatcher.setAttribute("list",users.id);controls.dispatcher.parentElement.append(users);
+      let assignedCarrier=text(controls.carrier.value),assignedContact=provider?.contact??"";
+      let assignedLoad=controls.load.value;
+      const applyCarrier=(company,name)=>{
+        if(controls.carrierContact.value===assignedContact) controls.carrierContact.value=company?.contact??"";
+        if(internalFields.controls.advanceCarrier.value===assignedCarrier) internalFields.controls.advanceCarrier.value=name;
+        controls.carrier.value=name;
+        assignedCarrier=name;assignedContact=company?.contact??"";
+      };
       controls.carrierId.onchange=()=>{
         const company=selected(d.carriers,controls.carrierId.value);
-        if(company) controls.carrier.value=company.name;
+        if(company) applyCarrier(company,company.name);
       };
-      controls.carrier.oninput=()=>{controls.carrierId.value=d.carriers.find(x=>normalized(x.name)===normalized(controls.carrier.value))?.id??"";};
-      if (!record.id) controls.caseId.onchange=()=>{
+      controls.carrier.oninput=()=>{
+        const typed=controls.carrier.value;
+        const company=transportCarrier(d,{carrier:typed});
+        controls.carrierId.value=company?.id??"";
+        applyCarrier(company,typed);master.refresh();
+      };
+      if(!record.id) controls.caseId.onchange=()=>{
         const next=consultation(d,controls.caseId.value),account=customer(d,next?.customer);
-        controls.carrier.value=next?.carrier??account?.carrier??"";
-        controls.carrierId.value=d.carriers.find(x=>normalized(x.name)===normalized(controls.carrier.value))?.id??"";
-        controls.destination.value=next?.factory??"";
-        controls.address.value=account?.address??"";
-        controls.load.value=next&&hasEstimateUnits(next)?number.format(estimateUnits(next))+"台":"";
+        const name=next?.carrier??account?.carrier??"";
+        const company=transportCarrier(d,{carrier:name});
+        if(controls.carrier.value===assignedCarrier){
+          controls.carrierId.value=company?.id??"";applyCarrier(company,name);master.refresh();
+        }
+        const refreshed=transportStops(d,{},next);
+        route.reset(route.values().map(stop=>{
+          if(stop.preset===undefined) return stop;
+          const previous=defaultStops[stop.preset];
+          for(const key of ["company","address","phone","contact"]){
+            if(text(stop[key])===text(previous[key])) stop[key]=refreshed[stop.preset][key];
+          }
+          return stop;
+        }));
+        defaultStops=refreshed;
+        const load=next&&hasEstimateUnits(next)?number.format(estimateUnits(next))+"台":"";
+        if(controls.load.value===assignedLoad) controls.load.value=load;
+        assignedLoad=load;
       };
+      more.append(box("差出人情報",letterSender.grid),route.panel,
+        box("運賃精算",paymentChoice.panel,expenses,paymentFields.grid),box("手配車両情報",vehicleFields.grid),
+        box("社内用の精算情報",el("p","精算用CSVに出力します。運送会社向け依頼書の印刷範囲から外れます。","sub"),internalChoice.panel,internalFields.grid));
       if(record.dealNo) more.append(el("p","移管元の商談番号 "+record.dealNo+(record.dealTitle?"　"+record.dealTitle:""),"sub"));
       if(record.source) more.append(sourceFields(record.source));
     },{complete:()=>{
-      const current=data();
-      openTransport(current,selected(current.transport,savedId));
+      const current=data();openTransport(current,selected(current.transport,savedId));
     }});
+
+  }
+  function transportDate(value){
+    if(!value||!validDate(value)) return "";
+    return new Intl.DateTimeFormat("ja-JP",{month:"numeric",day:"numeric",weekday:"short",timeZone:"UTC"}).format(new Date(value+"T00:00:00Z"));
+  }
+  function transportDocument(d,record){
+    const deal=consultation(d,record.caseId);
+    const sender=record.sender??d.settings.transportSender??{};
+    const company=transportCarrier(d,record);
+    const contact=record.carrierContact??company?.contact;
+    const recipient=record.carrier?record.carrier+(contact?"":"　御中"):"";
+    const letterPair=(label,value)=>{
+      const listing=el("dl",undefined,"bb-letter-pair");
+      listing.append(el("dt",label),el("dd",value??""));return listing;
+    };
+    let pickups=0,dropoffs=0;
+    const stops=transportStops(d,record,deal).map(stop=>{
+      const pickup=stop.kind==="pickup";
+      const index=pickup?++pickups:++dropoffs;
+      const stopTitle=(pickup?"積込 ":"荷降し ")+index;
+      const vehicle=[stop.truck,text(stop.vehicles)?"× "+stop.vehicles+"台":""].filter(Boolean).join(" ");
+      const note=[pickup&&index===1&&record.load?"引取内容　"+record.load:"",stop.note].filter(Boolean).join("\n");
+      const panel=el("section",undefined,"bb-letter-stop");
+      panel.append(container("bb-letter-stop-head",el("h2",stopTitle),
+        el("p",[transportDate(stop.date),stop.time?stop.time+" 頃":""].filter(Boolean).join("　")),el("p",vehicle)),
+        container("bb-letter-stop-body",container("bb-letter-location",letterPair("会社名",stop.company),letterPair("住所",stop.address),
+          letterPair("TEL",stop.phone),letterPair("担当",stop.contact)),container("bb-letter-stop-note",el("p","フリースペース","bb-letter-label"),el("p",note))));
+      return panel;
+    });
+    const sheet=el("article",undefined,"bb-transport-letter");
+    sheet.append(container("bb-letter-top",container("bb-letter-recipient",el("p",recipient),
+      ...(contact?[el("p",text(contact).replace(/\s*様(?:宛)?$/u,"")+"　様宛")]:[])),
+      container("bb-letter-sender",el("p","依頼日　"+(record.requestDate||today())),el("p",sender.company??""),
+        ...(sender.phone?[el("p","TEL　"+sender.phone)]:[]),...(sender.fax?[el("p","FAX　"+sender.fax)]:[]),
+        el("p",record.dispatcher?"担当　"+record.dispatcher:""))),
+      el("h1","積込み及び集荷依頼書"),el("p","いつもお世話になっております。集荷の依頼がきていますので手配を宜しくお願い致します。","bb-letter-intro"),
+      ...stops,
+      container("bb-letter-block",el("h2","運賃精算"),container("bb-letter-split",letterPair("運賃精算",record.settlement??transportSource(record,"運賃清算")),
+        letterPair("運賃",record.fee==null?"":amount(record.fee))),
+        letterPair("運賃外支払内訳",(record.expenseKinds??[]).join("／")),letterPair("備考",record.note)),
+      container("bb-letter-block",el("p","前日までに引き取りに関する事項をこちらに記入ください。","bb-letter-instruction"),el("h2","手配車両情報"),
+        container("bb-letter-split",letterPair("社名",record.vehicleCompany),letterPair("車番",record.vehicle)),
+        container("bb-letter-split",letterPair("運転手名",record.driver),letterPair("電話番号",record.phone)),letterPair("備考",record.vehicleNote)));
+    return sheet;
   }
   function printTransport(d,record) {
-    const deal=consultation(d,record.caseId);
     const sheet=$("buyback-print");
-    const list=el("dl");
-    for (const [label,value] of [
-      ["宛先",record.carrier+" 御中"],["FAX",(selected(d.carriers,record.carrierId)??d.carriers.find(x=>normalized(x.name)===normalized(record.carrier)))?.fax],["商談番号・顧客",deal?deal.no+"　"+customerName(d,deal.customer):[record.dealNo,record.dealTitle].filter(Boolean).join("　")],["引取日時",record.pickup+" "+(record.time??"")],
-      ["引取先",record.address],["搬入先",record.destination],["引取内容",record.load],["運賃",amount(record.fee)],
-      ["ドライバー名",record.driver],["車番",record.vehicle],["連絡先",record.phone],["連絡事項",record.note]
-    ]) list.append(el("dt",label),el("dd",value||"　　　　　　　　　　　　"));
-    sheet.replaceChildren(el("h1","引取依頼書"),list);
+    sheet.replaceChildren(transportDocument(d,record));
     document.body.classList.add("bb-printing");
     try {window.print();} finally {document.body.classList.remove("bb-printing");}
+  }
+  function transportSettlementCsv(d,rows,name){
+    const headings=["引取日","商談番号","顧客","運送業者","引取先","搬入先","運賃","依頼番号","依頼日","依頼書担当",
+      "運賃精算","運賃外支払内訳","運賃精算の備考","精算処理","立替業者","社内用備考"];
+    boardCsv.download(name,[headings,...rows.map(record=>{
+      const deal=consultation(d,record.caseId);
+      return [record.pickup,deal?.no??record.dealNo,deal?customerName(d,deal.customer):record.dealTitle,record.carrier,
+        record.address,record.destination,record.fee,record.requestNo,record.requestDate,record.dispatcher,
+        record.settlement??transportSource(record,"運賃清算"),(record.expenseKinds??[]).join("／"),record.note,
+        record.internalSettlement,record.advanceCarrier??record.carrier,record.internalNote];
+    })]);
   }
   function openTransport(d,record){
     if(!record) return;
     const deal=consultation(d,record.caseId);
     const form=$("buyback-form"),dialog=$("buyback-editor");
     const heading=el("h2","運送依頼 "+(record.requestNo??""));heading.id="buyback-dialog-title";
+    const proof=el("details",undefined,"box bb-panel bb-transport-preview");
+    proof.append(el("summary","運送会社向けの帳票を見る"),transportDocument(d,record));
     form.removeAttribute("data-board-editor");
     form.onsubmit=event=>event.preventDefault();
     form.replaceChildren(heading,container("bb-tools",button("運送依頼を編集",()=>editTransport(d,record),"primary"),
-      button("依頼書を印刷",()=>printTransport(d,record))),
+      button("依頼書を印刷・PDF保存",()=>printTransport(d,record)),
+      button("精算データCSV",()=>transportSettlementCsv(d,[record],"運送依頼-精算データ.csv"))),
       detailValues([["商談",deal?[deal.no,deal.title].join("　"):[record.dealNo,record.dealTitle].filter(Boolean).join("　")],
-        ["運送会社",record.carrier],["引取日",record.pickup],["時刻",record.time],["引取先",record.address],
-        ["搬入先",record.destination],["引取内容",record.load],["運賃",amount(record.fee)],["ドライバー名",record.driver],
-        ["車番",record.vehicle],["ドライバー連絡先",record.phone],["連絡事項",record.note]]),
+        ["運送会社",record.carrier],["依頼書の担当",record.dispatcher],["引取日",[record.pickup,record.time].filter(Boolean).join(" ")],
+        ["引取内容",record.load],["運賃",record.fee==null?"":amount(record.fee)]]),proof,
+      box("社内用の精算情報",detailValues([["精算処理",record.internalSettlement],["立替業者",record.advanceCarrier??record.carrier],["社内用備考",record.internalNote]])),
       container("actions bb-dialog-actions",archiveAction("transport",record),button("閉じる",()=>dialog.close())));
     if(!dialog.open) dialog.showModal();
     dialog.scrollTop=0;
@@ -2945,8 +3276,7 @@
       const matches=normalized([deal?.no,deal?.title,x.dealNo,x.dealTitle,customerName(d,deal?.customer),x.address,x.carrier].join(" ")).includes(normalized(transportSearch));
       return matches&&(!carrierFilter||x.carrier===carrierFilter)&&(transportPeriod==="inbound"?(inCases.has(x.caseId)||isoMonth(x.inboundDate??"")===transportMonth):isoMonth(x.pickup)===transportMonth);
     });
-    const exportFees=()=>boardCsv.download("運賃精算-"+transportMonth+".csv",[["引取日","商談番号","顧客","運送業者","引取先","搬入先","運賃"],
-      ...rows.map(x=>[x.pickup,consultation(d,x.caseId)?.no??x.dealNo,consultation(d,x.caseId)?customerName(d,consultation(d,x.caseId).customer):x.dealTitle,x.carrier,x.address,x.destination,x.fee])]);
+    const exportFees=()=>transportSettlementCsv(d,rows,"運賃精算-"+transportMonth+".csv");
     const output=container("bb-stack");
     const columns=[
       ["pickup","引取日",row=>row.pickup+" "+(row.time??"")],
@@ -2966,7 +3296,7 @@
     }
     const settings=columnSettings("transport-columns",columns,next=>{shown=next;fill(0);});
     shown=settings.columns;fill(0);
-    return container("bb-stack",toolbar("運送依頼",picker,basis,carrier,query,button("CSVを出力",exportFees),button("＋ 運送依頼",()=>editTransport(d),"primary"),button("運送業者マスター",()=>changeTab("carriers"))),
+    return container("bb-stack",toolbar("運送依頼",picker,basis,carrier,query,button("CSVを出力",exportFees),button("＋ 運送依頼",()=>editTransport(d),"primary"),button("運送業者マスター",()=>changeTab("carriers")),button("差出人の設定",()=>editTransportSender(d))),
       settings.panel,box("月別の運送依頼",...(transportPeriod==="inbound"?[el("p","入庫月の絞り込みは商談番号単位です。同じ商談に複数の依頼がある場合は精算対象を確認してください。","sub")]:[]),
         el("p",rows.length+"件　運賃合計 "+amount(rows.reduce((sum,x)=>sum+x.fee,0)),"sub"),output));
   }
@@ -3457,7 +3787,7 @@
       container("bb-tools",
         button("変換したCSVを出力",()=>boardCsv.download("入庫実績.csv",[receiptColumns,...draft.map(row=>receiptColumns.map(key=>row[key]))])),
         button("入庫の照合画面へ",()=>{
-          receiptDraft=draft;excelSource=null;excelMap={};changeTab("intake");
+          receiptDraft=draft;receiptReviewPage=0;excelSource=null;excelMap={};changeTab("intake");
         },"primary")));
     section.append(box("基幹システムの入庫実績",
       el("p",name+"シートから "+number.format(rows.length)+"明細を抽出しました。合計 "+(units===null?"要確認":number.format(units)+"台")+"。先頭10行を表示しています。","sub"),
@@ -3480,6 +3810,7 @@
       }catch(error){banner.textContent=error.message;load.disabled=false;}
     },"primary");
     const section=container("bb-stack",toolbar("Excel取込"),migrationPanel(),box("データの種類とファイル",container("bb-tools",kind,file,load,exampleExcel()),banner,
+      el("p","Excelひな形は顧客・商談・入庫・活動のサンプルです。元データの入庫Excelはひな形に転記せず、入庫実績を選んで読み込めます。","sub"),
       el("p","初期データは顧客 → 初期商談 → 入庫実績・活動履歴の順が基本です。列順や見出しが異なる場合は取込先と照合してください。","sub")));
     if(!excelSource) return section;
     if(excelType==="receipts"){
@@ -3518,7 +3849,7 @@
       if(missing.length){preview.append(el("p","対応する列を選択してください。"+missing.join("、"),"sub"));return;}
       const values=info.data.map(row=>format.headers.map(field=>{
         const value=controls[field].value;
-        const role=field.endsWith("日")?"date":["台数","単価","上乗せ単価","金額差"].includes(field)?"number":/コード|番号/.test(field)?"code":"text";
+        const role=field.endsWith("日")?"date":["台数","単価","上乗せ単価","金額差",...receiptMoney.map(([label])=>label)].includes(field)?"number":/コード|番号/.test(field)?"code":"text";
         return value===""?"":workbookTools.value(excelSource,row,Number(value),role);
       }));
       const csv=[format.headers,...values].map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")).join("\r\n");
@@ -3526,7 +3857,7 @@
       const commit=button(excelType==="receipts"?"入庫の照合画面へ":"確認したデータを取り込む",()=>{
         try {
           if(excelType==="receipts"){
-            receiptDraft=records(csv,receiptHeaders,format.required).map((row,index)=>({...row,excelRow:info.data[index].line}));
+            receiptDraft=records(csv,receiptColumns,format.required).map((row,index)=>({...row,excelRow:info.data[index].line}));receiptReviewPage=0;
             excelSource=null;excelMap={};changeTab("intake");return;
           }
           const count=format.apply(data(),csv);
