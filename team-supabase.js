@@ -135,6 +135,15 @@
     await call("/auth/v1/logout?scope=local", "POST", undefined, accessToken).catch(() => {});
   }
 
+  async function expireSession(id) {
+    const current=session;
+    if(!current||current.id!==id) return;
+    setSession(null);
+    if(current.expiresAt>Date.now()) {
+      await call("/auth/v1/logout?scope=local","POST",undefined,current.accessToken).catch(()=>{});
+    }
+  }
+
   async function original(method, objectId, id, file, mimeType) {
     if(!validEndpoint||!validKey||!/^[a-f0-9-]{36}$/.test(objectId)) throw new Error("添付ファイルの接続設定を確認してください。");
     const accessToken=await activeToken(id);
@@ -160,5 +169,5 @@
     throw new Error("添付ファイルを"+(method==="GET"?"取得":"保存")+"できませんでした。（HTTP "+response.status+"）");
   }
 
-  window.teamSupabase = {request, original, changePassword, clearSession:() => setSession(null)};
+  window.teamSupabase = {request, original, changePassword, expireSession, clearSession:() => setSession(null)};
 })();

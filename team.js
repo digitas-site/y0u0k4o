@@ -13,6 +13,8 @@
   if(resetLink||recoveryToken||recoveryError) history.replaceState(null,"",location.pathname+location.search);
   const tokenKey=config.preview?"buyback-preview-session-v1":
     supabase?"buyback-supabase-id:"+config.supabase.url:"buyback-team-session-v1";
+  const idleDuration=2*60*60*1000;
+  const idleKey=tokenKey+":idle";
   const preview=config.preview?new Promise((resolve,reject)=>{
     const script=el("script");
     script.src=new URL("./team-preview.js",document.currentScript.src).href;
@@ -61,11 +63,12 @@
   stateNote.setAttribute("role","status");
   const team={user:null,profiles:[],preview:!!preview,persist,waitForSave,downloadPending};
   if(supabase){
-    team.uploadOriginal=(objectId,file,mimeType)=>supabase.original("POST",objectId,token,file,mimeType);
-    team.downloadOriginal=objectId=>supabase.original("GET",objectId,token);
+    team.uploadOriginal=(objectId,file,mimeType)=>withSession(id=>supabase.original("POST",objectId,id,file,mimeType));
+    team.downloadOriginal=objectId=>withSession(id=>supabase.original("GET",objectId,id));
   }
   window.teamStore=team;
   let token="",version=0,confirmed=null,pending=null,writing=false,saveError=null,parked=null;
+  let activity=null,idleTimer;
   let waiters=[],journalTail=Promise.resolve(),journalAvailable=true;
   const memoryDrafts=new Map();
   const draftTab=history.state?.pilotDraft??crypto.randomUUID();
@@ -74,17 +77,70 @@
   const editorOpen=()=>Boolean(document.querySelector("dialog[open], .bb-migration[open], #buyback-view:not([hidden]) .bb-case-page"));
   const hasPending=()=>Boolean(pending||writing||parked);
   const base=config.apiBase?.replace(/\/$/,"")??"";
-  try{token=sessionStorage.getItem(tokenKey)||"";}catch{}
+  try{
+    token=sessionStorage.getItem(tokenKey)||"";
+    const stored=JSON.parse(sessionStorage.getItem(idleKey));
+    if(stored&&typeof stored.id==="string"&&Number.isFinite(stored.at)) activity=stored;
+  }catch{}
   function button(label,action){
     const node=el("button",label);node.type="button";node.onclick=action;return node;
   }
-  async function request(path,method="GET",body) {
-    if (preview) return (await preview).request(path,method,body,token);
-    if (supabase) return supabase.request(path,method,body,token);
+  const activityKey=()=>activity?idleKey+":"+activity.id:"";
+  const signedOut=()=>Object.assign(new Error("セッションが終了しました。ログインし直してください。"),{status:401});
+  function lastActivity(){
+    if(!activity) return 0;
+    try{
+      const shared=localStorage.getItem(activityKey());
+      if(shared==="0") return 0;
+      if(shared!==null&&Number.isFinite(Number(shared))) return Math.max(activity.at,Number(shared));
+    }catch{}
+    return activity.at;
+  }
+  function scheduleIdleCheck(){
+    clearTimeout(idleTimer);
+    const remaining=lastActivity()+idleDuration-Date.now();
+    idleTimer=setTimeout(()=>{
+      if(checkActivity()) scheduleIdleCheck();
+    },Math.max(0,remaining));
+  }
+  function recordActivity(){
+    activity.at=Date.now();
+    try{sessionStorage.setItem(idleKey,JSON.stringify(activity));}catch{}
+    try{localStorage.setItem(activityKey(),String(activity.at));}catch{}
+    scheduleIdleCheck();
+  }
+  function checkActivity(){
+    if(!token) return false;
+    const last=lastActivity(),now=Date.now();
+    if(last>0&&last<=now&&now-last<idleDuration) return true;
+    if(last>0||!activity) void supabase?.expireSession?.(token);
+    logoutView();
+    message.textContent=last>0?"2時間操作がなかったため、ログアウトしました。もう一度ログインしてください。":
+      "セッションが終了しました。もう一度ログインしてください。";
+    if(!document.hidden){
+      login.scrollIntoView({block:"start"});
+      id.focus({preventScroll:true});
+    }
+    return false;
+  }
+  async function withSession(action){
+    if(!checkActivity()) throw signedOut();
+    const id=token;
+    const result=await action(id);
+    if(id!==token||!checkActivity()) throw signedOut();
+    return result;
+  }
+  function request(path,method="GET",body) {
+    const send=id=>sendRequest(path,method,body,id);
+    return ["state","presence","logout"].includes(path)?withSession(send):send(token);
+  }
+  async function sendRequest(path,method,body,sessionId) {
+    if (preview) return (await preview).request(path,method,body,sessionId);
+    if (supabase) return supabase.request(path,method,body,sessionId);
     if(config.defaultTeam&&!config.sameOrigin&&!base) throw new Error("共有APIのURLを team-config.js に設定してください。");
     const response=await fetch(base+"/api/demo/"+path,{
       method,signal:AbortSignal.timeout(30000),credentials:base?"omit":"same-origin",
-      headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body?{"Content-Type":"application/json"}:{})},
+      headers:{...(sessionId?{Authorization:"Bearer "+sessionId}:{}),...(body?{"Content-Type":"application/json"}:{})},
       ...(body?{body:JSON.stringify(body)}:{})
     });
     let result;
@@ -94,9 +150,18 @@
   }
   function logoutView() {
     token="";team.user=null;pending=null;parked=null;saveError=null;confirmed=null;
+    team.profiles=[];writing=false;checking=false;
+    clearTimeout(idleTimer);
+    settle(signedOut());
+    if(activity){
+      try{localStorage.setItem(activityKey(),"0");}catch{}
+      activity=null;
+    }
     supabase?.clearSession();
-    try{sessionStorage.removeItem(tokenKey);}catch{}
+    try{sessionStorage.removeItem(tokenKey);sessionStorage.removeItem(idleKey);}catch{}
     header.hidden=true;login.hidden=false;nav.hidden=true;nav.inert=true;
+    for(const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    document.documentElement.classList.remove("bb-session-paused");
     showLogin();
   }
   function clearStatus(text) {
@@ -123,8 +188,8 @@
     if(!open){render();clearStatus(savedText());return true;}
     nav.inert=true;
     let lastFailed=false;
-    try {await recoverDraft();}
-    catch(error){lastFailed=true;showSaveError(error);}
+    try {await recoverDraft(requestedFor);}
+    catch(error){if(requestedFor===token){lastFailed=true;showSaveError(error);}}
     if(requestedFor!==token) return false;
     nav.inert=Boolean(saveError?.conflict);
     header.replaceChildren(el("strong",team.user.label+" · "+team.user.id),stateNote,
@@ -153,14 +218,14 @@
     });
     return journalTail;
   }
-  async function recoverDraft() {
+  async function recoverDraft(requestedFor) {
     const key=draftKey();
     let draft=memoryDrafts.get(key);
     if(!draft){
       try{draft=await boardSync.journal(key);}
       catch{journalAvailable=false;}
     }
-    if(!Array.isArray(draft?.operations)||!draft.operations.length) return;
+    if(requestedFor!==token||!Array.isArray(draft?.operations)||!draft.operations.length) return;
     try{
       const recovered=boardSync.merge(confirmed,draft.operations);
       if(boardSync.equal(recovered,confirmed)){await remember([]);return;}
@@ -169,7 +234,7 @@
     }catch(error){parked=draft.operations;throw error;}
   }
   function persist(value) {
-    if(!team.user||!confirmed||parked||saveError?.conflict) return true;
+    if(!team.user||!checkActivity()||!confirmed||parked||saveError?.conflict) return true;
     const candidate=boardSync.clean(value);
     if(boardSync.equal(candidate,pending??confirmed)) return true;
     pending=candidate;
@@ -178,6 +243,7 @@
     return true;
   }
   function waitForSave(retry=false) {
+    if(!checkActivity()) return Promise.reject(signedOut());
     if(saveError&&(!retry||saveError.conflict||saveError.status===401)) return Promise.reject(saveError);
     if(!hasPending()) return Promise.resolve();
     const completion=new Promise((resolve,reject)=>waiters.push({resolve,reject}));
@@ -217,7 +283,8 @@
     stateNote.replaceChildren(detail,...actions,backup);
   }
   async function flush() {
-    if(writing||!pending||!token||saveError) return;
+    if(writing||!pending||!token||saveError||!checkActivity()) return;
+    const savingFor=token;
     writing=true;
     clearStatus("共有データを保存中…");
     let merged=false;
@@ -227,11 +294,13 @@
         let candidate=snapshot,expected=version,serverState=confirmed;
         const operations=boardSync.changes(confirmed,snapshot);
         await journalTail;
+        if(savingFor!==token) return;
         for(let attempt=0;;attempt++){
           try {
             if(!boardSync.equal(candidate,serverState)){
               const purchase=supabase?boardSync.purchaseChanges(serverState,candidate):null;
               const result=await request("state","PUT",{version:expected,state:candidate,purchase});
+              if(savingFor!==token) return;
               if(!Number.isSafeInteger(result?.version)||result.version<=expected) {
                 throw new Error("サーバーから保存結果を確認できませんでした。");
               }
@@ -241,6 +310,7 @@
           }catch(error) {
             if(error.status!==409||attempt>=2) throw error;
             const remote=await request("state");
+            if(savingFor!==token) return;
             const state=readState(remote);
             candidate=boardSync.merge(state,operations);
             merged=true;
@@ -258,17 +328,22 @@
         confirmed=candidate;
         if(merged) boardSync.adopt(board,pending??confirmed);
         await remember(pending?boardSync.changes(confirmed,pending):[]);
+        if(savingFor!==token) return;
       }
       clearStatus(savedText());
       settle();
-      if(merged) requestAnimationFrame(()=>{if(!hasPending()&&!editorOpen()) render();});
+      if(merged) requestAnimationFrame(()=>{if(savingFor===token&&!hasPending()&&!editorOpen()) render();});
     } catch(error) {
+      if(savingFor!==token) return;
       if(!parked&&pending) await remember(boardSync.changes(confirmed,pending));
+      if(savingFor!==token) return;
       if(!journalAvailable) error.message+=" このブラウザの一時保存を使えません。画面を開いたまま変更をダウンロードしてください。";
       showSaveError(error);settle(error);
     } finally {
-      writing=false;
-      if(pending&&!saveError) void flush();
+      if(savingFor===token){
+        writing=false;
+        if(pending&&!saveError) void flush();
+      }
     }
   }
   function showLogout() {
@@ -324,7 +399,7 @@
         if(accountDialog.open) accountDialog.close();
         logoutView();message.textContent="セッションが終了しました。ログインし直してください。";
       }else if(rosterBody?.isConnected) rosterBody.replaceChildren(el("li",error.message));
-    }finally{checking=false;}
+    }finally{if(requestedFor===token) checking=false;}
   }
   function showRoster() {
     const heading=el("h2","利用中のユーザー");heading.id="team-dialog-title";
@@ -356,6 +431,8 @@
     try{
       const result=await request("login","POST",{id:id.value.trim(),password:supabase?password.value:password.value.trim()});
       token=result.token;password.value="";
+      activity={id:crypto.randomUUID(),at:0};
+      recordActivity();
       try{sessionStorage.setItem(tokenKey,token);}catch{}
       pending=null;parked=null;saveError=null;
       await refresh(true);void heartbeat();
@@ -477,10 +554,34 @@
   else if(resetLink&&!supabase){if(token) logoutView();showReset(resetLink);}
   else {
     showLogin();
-    if(token&&!setup) refresh(true).then(()=>heartbeat(true,true)).catch(error=>{logoutView();message.textContent=error.message;});
+    if(token&&!setup&&checkActivity()){
+      scheduleIdleCheck();
+      const opening=token;
+      refresh(true).then(()=>heartbeat(true,true)).catch(error=>{
+        if(opening===token){logoutView();message.textContent=error.message;}
+      });
+    }
   }
   setInterval(()=>{if(!document.hidden) void heartbeat(true);},8000);
-  function resume(){if(!document.hidden) void heartbeat(true,true);}
+  function resume(){
+    if(!document.hidden&&token&&checkActivity()){
+      document.documentElement.classList.remove("bb-session-paused");
+      void heartbeat(true,true);
+    }
+  }
+  for(const type of ["pointerdown","keydown","wheel","input"]){
+    document.addEventListener(type,event=>{
+      if(!event.isTrusted||!token) return;
+      if(checkActivity()) recordActivity();
+      else if(event.cancelable){event.preventDefault();event.stopImmediatePropagation();}
+    },{capture:true});
+  }
+  addEventListener("storage",event=>{
+    if(token&&event.key===activityKey()&&checkActivity()) scheduleIdleCheck();
+  });
+  addEventListener("pagehide",()=>{
+    if(token) document.documentElement.classList.add("bb-session-paused");
+  });
   document.addEventListener("visibilitychange",resume);
   document.addEventListener("close",()=>{if(!editorOpen()) resume();},true);
   addEventListener("focus",resume);

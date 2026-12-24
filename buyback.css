@@ -74,6 +74,7 @@
 .bb-team-login{margin:40px auto;width:min(94%,480px);display:grid;gap:12px}.bb-team-login pre{overflow-wrap:anywhere;white-space:pre-wrap}
 
 html.team-auth-pending .shell{visibility:hidden}
+html.bb-session-paused :is(.shell,.bb-team-bar,dialog[open]){visibility:hidden}
 .bb-team-login{margin:clamp(24px,6vh,64px) auto;width:min(calc(100% - 28px),480px);padding:clamp(18px,4vw,32px);gap:12px}
 .bb-team-login h1{font-size:clamp(1.45rem,4vw,1.9rem);line-height:1.2}
 .bb-team-description{color:var(--muted);font-size:.95rem}
