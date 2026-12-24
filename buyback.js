@@ -642,11 +642,11 @@
     const entries=(d.archivedRecords??[]).filter(entry=>archiveTypes[entry.kind]);
     const results=container("bb-stack");
     function draw(page){
-      const display=paged(entries,page,draw);
-      results.replaceChildren(table(["種類","項目","削除日時","削除した人","操作"],display.rows.map(entry=>{
+      const display=paged(entries,page,draw,"削除済み");
+      results.replaceChildren(display.top,table(["種類","項目","削除日時","削除した人","操作"],display.rows.map(entry=>{
         const restore=button("復元",()=>restoreArchived(entry,restore,status));
         return [archiveTypes[entry.kind].label,archiveName(entry.kind,entry.record),displayTime(entry.at),entry.operator,restore];
-      }),"削除済みの項目はありません。"),display.controls);
+      }),"削除済みの項目はありません。"),...display.bottom);
     }
     draw(0);
     return container("bb-stack",toolbar("削除済み"),results,status);
@@ -688,7 +688,7 @@
       }else grid.append(...grouped.main.children);
       if([...grouped.extra.children].some(entry=>!entry.hidden)) inputs.push(el("h3","追加項目"),grouped.extra);
     }
-    const back=button(page?"戻る":"閉じる",()=>{if(confirmBoardBack()) close();});
+    const back=page?button("戻る",()=>{if(confirmBoardBack()) close();}):button("閉じる",close);
     const actions=container("actions bb-dialog-actions",back,submit);
     const history=page?el("aside",undefined,"box bb-panel bb-stack bb-case-past"):null;
     const sections=page?[container("bb-case-workspace",container("bb-stack",...inputs),history,more)]:[...inputs,more];
@@ -1593,16 +1593,35 @@
       if(record.source) more.append(sourceFields(record.source));
     });
   }
-  function paged(rows,page,show) {
+  function paged(rows,page,show,label) {
     const size=100;
     const last=Math.max(0,Math.ceil(rows.length/size)-1);
     const index=Math.max(0,Math.min(last,page));
-    const previous=button("前の100件",()=>show(index-1));
-    const next=button("次の100件",()=>show(index+1));
-    previous.disabled=index===0;next.disabled=index===last;
+    function controls(position){
+      const nav=caption(el("nav",undefined,"bb-tools bb-pagination"),label+"のページ送り（"+position+"）");
+      nav.tabIndex=-1;
+      const move=offset=>{
+        const list=nav.parentElement;
+        show(index+offset);
+        const top=list.querySelector(":scope > .bb-pagination");
+        top.scrollIntoView({block:"start",inline:"nearest"});
+        const focus=top.querySelector(`[data-page-offset="${offset}"]:enabled`)??top.querySelector("button:enabled")??top;
+        focus.focus({preventScroll:true});
+      };
+      const previous=button("前の100件",()=>move(-1));
+      const next=button("次の100件",()=>move(1));
+      previous.disabled=index===0;
+      next.disabled=index===last;
+      previous.dataset.pageOffset="-1";
+      next.dataset.pageOffset="1";
+      nav.append(el("span",number.format(rows.length)+"件　"+(index+1)+" / "+(last+1)+"ページ","sub"),previous,next);
+      return nav;
+    }
     return {
+      index,
       rows:rows.slice(index*size,(index+1)*size),
-      controls:container("bb-tools",el("span",number.format(rows.length)+"件　"+(index+1)+" / "+(last+1)+"ページ","sub"),previous,next)
+      top:controls("上部"),
+      bottom:last>0?[controls("末尾")]:[]
     };
   }
   let corporationSearch="",corporationPage=0;
@@ -1611,14 +1630,14 @@
     search.placeholder="法人コード・法人名";
     const output=container("bb-stack");
     function fill(page) {
-      corporationPage=page;
       const rows=d.corporations.filter(row=>normalized(row.code+" "+row.name).includes(normalized(corporationSearch)));
       const counts=new Map();
       for(const row of d.customers) if(row.corporationId) counts.set(row.corporationId,(counts.get(row.corporationId)??0)+1);
-      const visible=paged(rows,corporationPage,fill);
-      output.replaceChildren(visible.controls,table(["法人コード","法人名","区分","顧客数"],visible.rows.map(row=>[
+      const visible=paged(rows,page,fill,"法人マスター");
+      corporationPage=visible.index;
+      output.replaceChildren(visible.top,table(["法人コード","法人名","区分","顧客数"],visible.rows.map(row=>[
         row.code,button(row.name,()=>editCorporation(d,row),"link"),row.category,counts.get(row.id)??0
-      ]),undefined,[8,16,7,6]));
+      ]),undefined,[8,16,7,6]),...visible.bottom);
     }
     search.oninput=()=>{corporationSearch=search.value;fill(0);};fill(corporationPage);
     return container("bb-stack",toolbar("法人マスター",button("＋ 法人を登録",()=>editCorporation(d),"primary")),search,output);
@@ -2384,11 +2403,11 @@
     const defaults=["customer","phase","created","units","owner","factory","amount","due","carrier"];
     let shown;
     function fill(page){
-      pipelinePage=page;
-      const visible=paged(all,page,fill);
-      results.replaceChildren(table(["商談番号・商談名",...shown.map(([,label])=>label)],visible.rows.map(row=>[
+      const visible=paged(all,page,fill,"商談一覧");
+      pipelinePage=visible.index;
+      results.replaceChildren(visible.top,table(["商談番号・商談名",...shown.map(([,label])=>label)],visible.rows.map(row=>[
         button(row.no+"　"+row.title,()=>openCase(d,row),"link"),...shown.map(([, ,get])=>get(row))
-      ]),undefined,[17,...shown.map(([id])=>dealColumnWidths[id]??10)]),visible.controls);
+      ]),undefined,[17,...shown.map(([id])=>dealColumnWidths[id]??10)]),...visible.bottom);
     }
     const settings=columnSettings("case-columns",columns,next=>{shown=next;fill(pipelinePage);},defaults);
     shown=settings.columns;fill(pipelinePage);
@@ -2523,14 +2542,14 @@
     search.placeholder="コード・顧客名・グループ";
     const output=container("bb-stack");
     function fill(page) {
-      customerPage=page;
       const matching=d.customers.filter(x=>normalized([x.code,x.name,x.group].join(" ")).includes(normalized(customerSearch))).sort(byCode);
-      const visible=paged(matching,customerPage,fill);
+      const visible=paged(matching,page,fill,"顧客マスター");
+      customerPage=visible.index;
       const accounts=visible.rows;
       const groups=Map.groupBy ? Map.groupBy(accounts,x=>x.group||"グループ未設定") : accounts.reduce((map,x)=>{
         const group=x.group||"グループ未設定";if(!map.has(group))map.set(group,[]);map.get(group).push(x);return map;
       },new Map());
-      output.replaceChildren(visible.controls);
+      output.replaceChildren(visible.top);
       const dealCounts=new Map();
       for(const row of d.cases) dealCounts.set(row.customer,(dealCounts.get(row.customer)??0)+1);
       for(const [group,members] of groups){
@@ -2540,6 +2559,7 @@
         output.append(box(group,list));
       }
       if (!accounts.length) output.append(el("p","該当する顧客はありません。","sub"));
+      output.append(...visible.bottom);
     }
     search.oninput=()=>{customerSearch=search.value;fill(0);};
     fill(customerPage);return container("bb-stack",toolbar("顧客マスター",button("＋ 顧客を登録",()=>editCustomer(d),"primary")),search,output);
@@ -2857,18 +2877,18 @@
       }
       const groups=[...unmatched.values()].filter(rows=>candidateDeals.has(accounts.get(receiptLookupKey(rows[0]["顧客コード"]))?.id));
       const draw=page=>{
-        const visible=paged(groups,page,draw);
-        output.replaceChildren(table(["顧客コード","買取管理番号","明細数","紐づけ先"],visible.rows.map(rows=>{
+        const visible=paged(groups,page,draw,"商談番号を照合できなかった明細");
+        output.replaceChildren(visible.top,table(["顧客コード","買取管理番号","明細数","紐づけ先"],visible.rows.map(rows=>{
           const row=rows[0],account=accounts.get(receiptLookupKey(row["顧客コード"]));
           const deals=candidateDeals.get(account.id);
           const pick=caption(select([["","指定なし（見積なし入庫）"],...deals.map(deal=>[deal.no,deal.no+"　"+deal.title])],row.chosenDeal??""),"紐づけ先 "+row["買取管理番号"]);
           pick.onchange=()=>{
-            receiptReviewPage=page;
+            receiptReviewPage=visible.index;
             for(const entry of rows) entry.chosenDeal=pick.value;
             renderBuyback();
           };
           return [row["顧客コード"],row["買取管理番号"],rows.length,pick];
-        })),visible.controls);
+        })),...visible.bottom);
       };
       if(groups.length){
         draw(receiptReviewPage);
@@ -2885,10 +2905,10 @@
     if(issues.size){
       const output=container("bb-stack");
       const draw=page=>{
-        const visible=paged(errors,page,draw);
-        output.replaceChildren(table([...headings,"操作"],visible.rows.map(({index,message})=>{
+        const visible=paged(errors,page,draw,"要修正・対象外の明細");
+        output.replaceChildren(visible.top,table([...headings,"操作"],visible.rows.map(({index,message})=>{
           const row=candidates[index];return [...issueRows(row,message),button("修正",()=>fix(row))];
-        })),visible.controls);
+        })),...visible.bottom);
       };
       if(errors.length) draw(0);
       section.append(box("要修正・対象外の明細",button("確認事項CSV",()=>boardCsv.download("入庫実績-確認事項.csv",[
@@ -3302,10 +3322,10 @@
     const widths={pickup:8,deal:13,carrier:11,route:16,fee:7,request:8,driver:9,inbound:7,note:12};
     let shown;
     function fill(page){
-      const visible=paged(rows,page,fill);
-      output.replaceChildren(table([...shown.map(([,label])=>label),"詳細"],visible.rows.map(row=>[
+      const visible=paged(rows,page,fill,"月別の運送依頼");
+      output.replaceChildren(visible.top,table([...shown.map(([,label])=>label),"詳細"],visible.rows.map(row=>[
         ...shown.map(([, ,get])=>get(row)),button("開く",()=>openTransport(d,row),"link")
-      ]),undefined,[...shown.map(([id])=>widths[id]),4.5]),visible.controls);
+      ]),undefined,[...shown.map(([id])=>widths[id]),4.5]),...visible.bottom);
     }
     const settings=columnSettings("transport-columns",columns,next=>{shown=next;fill(0);});
     shown=settings.columns;fill(0);
@@ -4035,7 +4055,6 @@
     let shown=[];
     const value=(row,label)=>all.get(label)?.(row)??"";
     const collator=new Intl.Collator("ja",{numeric:true,sensitivity:"base"});
-    const pageSize=100;
     function updateResults(page=0) {
       const words=normalized(query.value).split(/\s+/).filter(Boolean);
       const getters=[...all.values()];
@@ -4064,8 +4083,8 @@
         });
       });
       if(sort.value) shown.sort((a,b)=>(direction.value==="desc"?-1:1)*collator.compare(text(value(a,sort.value)),text(value(b,sort.value))));
-      const pages=Math.max(1,Math.ceil(shown.length/pageSize));
-      state.page=Math.min(page,pages-1);
+      const visible=paged(shown,page,updateResults,"データ一覧");
+      state.page=visible.index;
       const totalLabel={cases:"予定台数",receipts:"台数",transport:"運賃"}[current[0]];
       const grouped=new Map();
       for(const row of shown){
@@ -4084,14 +4103,10 @@
       }else{
         analysis.replaceChildren(el("p","検索結果 "+number.format(shown.length)+"件"+(totalLabel?" ／ "+totalLabel+"合計 "+number.format(grouped.get("")?.total??0):""),"sub"));
       }
-      const previous=button("前の100件",()=>updateResults(state.page-1));
-      const next=button("次の100件",()=>updateResults(state.page+1));
-      previous.disabled=state.page===0;next.disabled=state.page+1===pages;
-      const pageRows=shown.slice(state.page*pageSize,(state.page+1)*pageSize);
       const headers=[...state.visible,"詳細"];
-      result.replaceChildren(table(headers,pageRows.map(row=>[...state.visible.map(label=>value(row,label)),button("開く",open(row),"link")]),
-        undefined,headers.map(searchColumnWidth)),
-        container("bb-tools",previous,el("span",(state.page+1)+" / "+pages+"ページ　全"+number.format(shown.length)+"件","sub"),next));
+      result.replaceChildren(visible.top,table(headers,visible.rows.map(row=>[
+        ...state.visible.map(label=>value(row,label)),button("開く",open(row),"link")
+      ]),undefined,headers.map(searchColumnWidth)),...visible.bottom);
     }
     function showColumns(){
       const add=caption(select([["","追加する項目"],...labels.filter(([name])=>!state.visible.includes(name))],""),"追加する項目");

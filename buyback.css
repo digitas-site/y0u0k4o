@@ -5,6 +5,7 @@
 #buyback-content .scroll,#buyback-editor .scroll,#mission-content .scroll{min-width:0;max-width:100%}
 main select{min-inline-size:0;max-inline-size:100%}
 .bb-toolbar,.bb-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.bb-pagination:last-child{padding-top:8px;border-top:1px solid var(--line)}
 .bb-toolbar{justify-content:space-between}
 .bb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:9px}
 .bb-kpi{padding:12px 15px}.bb-kpi strong{display:block;margin-top:3px;font-size:1.45rem}
@@ -84,16 +85,16 @@ html.bb-session-paused :is(.shell,.bb-team-bar,dialog[open]){visibility:hidden}
 .bb-team-auth form{margin:0}
 .bb-team-auth h2{margin-bottom:10px}
 .bb-team-auth button{min-height:42px}
-.bb-login-submit{display:grid;place-items:center}
-.bb-login-submit>span,.bb-login-submit::after{grid-area:1/1}
-.bb-login-submit[aria-busy=true]{cursor:wait}
-.bb-login-submit[aria-busy=true]>span{visibility:hidden}
-.bb-login-submit[aria-busy=true]::after{
+:is(.bb-login-submit,.bb-save-submit){display:grid;place-items:center}
+:is(.bb-login-submit,.bb-save-submit)>span,:is(.bb-login-submit,.bb-save-submit)::after{grid-area:1/1}
+:is(.bb-login-submit,.bb-save-submit)[aria-busy=true]{cursor:wait}
+:is(.bb-login-submit,.bb-save-submit)[aria-busy=true]>span{visibility:hidden}
+:is(.bb-login-submit,.bb-save-submit)[aria-busy=true]::after{
   content:"";width:1.2em;height:1.2em;border:2px solid #ffffff66;border-top-color:currentColor;border-radius:50%;
-  animation:bb-login-spin .75s linear infinite
+  animation:bb-button-spin .75s linear infinite
 }
-@keyframes bb-login-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.bb-login-submit[aria-busy=true]::after{animation:none}}
+@keyframes bb-button-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){:is(.bb-login-submit,.bb-save-submit)[aria-busy=true]::after{animation:none}}
 .bb-demo-credentials{background:#f5f8fd;padding:11px;border:1px solid var(--line);border-radius:9px}
 .bb-demo-credentials ul,.bb-team-roster{list-style:none;padding:0;margin:10px 0}
 .bb-demo-credentials li{display:grid;grid-template-columns:1fr;align-items:center;gap:4px;padding:8px 0;border-top:1px solid var(--line)}

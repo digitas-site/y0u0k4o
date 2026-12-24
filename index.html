@@ -8,7 +8,7 @@ header div{max-width:1500px}.shell{max-width:1500px;margin:auto;display:grid;gri
 #case-list{margin-top:14px}#rows .company-row th{background:#eaf0f8;color:#193957;padding:9px 14px}#rows td:first-child{padding-left:25px}#rows .company-row small{font-size:.82rem;font-weight:500;color:#455e79;margin-left:12px}</style>
 <link rel="stylesheet" href="./agent.css">
 <link rel="stylesheet" href="./crm.css">
-<link rel="stylesheet" href="./buyback.css?v=column-alignment-1">
+<link rel="stylesheet" href="./buyback.css?v=dialog-save-1">
 <style>
 html{scrollbar-gutter:stable}
 @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
@@ -282,8 +282,7 @@ addEventListener("beforeunload",event=>{
 });
 document.addEventListener("cancel",event=>{
   if(!(event.target instanceof HTMLDialogElement)) return;
-  const form=event.target.querySelector("form[data-board-editor]");
-  if(form&&(form.inert||!confirmBoardBack())) event.preventDefault();
+  if(event.target.querySelector("form[data-board-editor][inert]")) event.preventDefault();
 },true);
 document.addEventListener("close",event=>{
   if(event.target instanceof HTMLDialogElement&&!event.target.open) {
@@ -297,12 +296,18 @@ function handleBoardSave(form,submit,error,prepare,complete) {
   form.dataset.boardEditor="";
   let staged=false;
   const label=submit.textContent;
+  const buttonLabel=el("span",label);
+  submit.classList.add("bb-save-submit");
+  submit.replaceChildren(buttonLabel);
   return async event=>{
     event.preventDefault();
     if(form.inert||submit.disabled) return;
+    const dialog=form.closest("dialog");
+    dialog?.setAttribute("closedby","none");
     form.inert=true;
     submit.disabled=true;
-    submit.textContent="保存中…";
+    submit.setAttribute("aria-busy","true");
+    submit.setAttribute("aria-label","保存中");
     error.textContent="";
     try{
       await waitForBoardSave(staged);
@@ -321,8 +326,11 @@ function handleBoardSave(form,submit,error,prepare,complete) {
       error.scrollIntoView({block:"nearest"});
     }finally{
       form.inert=false;
+      dialog?.removeAttribute("closedby");
       submit.disabled=false;
-      submit.textContent=staged?"保存を再試行":label;
+      submit.removeAttribute("aria-busy");
+      submit.removeAttribute("aria-label");
+      buttonLabel.textContent=staged?"保存を再試行":label;
     }
   };
 }
@@ -348,6 +356,7 @@ function urgency(item) {
 }
 function openEditor(item) {
   for(const field of $("form").querySelectorAll("input,textarea,select")) field.disabled=false;
+  dashboardSaveButton.textContent="保存";
   $("form").onsubmit=dashboardFormSubmit();
   $("dashboard-save-error").textContent="";
   editing = item?.id ?? null;
@@ -617,7 +626,7 @@ $("current-range").onclick = () => { rangeStart=shift(currentDay(),-7); renderGa
 $("next-range").onclick = () => { rangeStart=shift(rangeStart,14); renderGantt(); };
 $("company-filter").onchange = render;
 $("add").onclick = () => openEditor();
-$("cancel").onclick = () => { if(confirmBoardBack()) $("editor").close(); };
+$("cancel").onclick = () => $("editor").close();
 const dashboardSaveError=el("p",undefined,"sub bb-form-error");
 dashboardSaveError.id="dashboard-save-error";
 dashboardSaveError.setAttribute("role","alert");
@@ -696,11 +705,11 @@ render();
 if(!teamLaunch) addEventListener("DOMContentLoaded",loadLocalBoard,{once:true});
 </script>
 <script src="./voice.js"></script>
-<script src="./crm.js?v=back-confirm-1"></script>
+<script src="./crm.js?v=dialog-save-1"></script>
 <script src="./excel.js?v=release-20261224-1"></script>
 <script src="./estimate-workbook.js?v=estimate-fields-1"></script>
 <script src="./geniee-import.js?v=release-20261224-1"></script>
-<script src="./buyback.js?v=column-alignment-1"></script>
+<script src="./buyback.js?v=dialog-save-1"></script>
 <script src="./team-supabase.js?v=idle-session-1"></script>
 <script src="./team-sync.js?v=team-originals-1"></script>
 <script src="./team.js?v=idle-session-1"></script>

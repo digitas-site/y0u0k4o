@@ -105,7 +105,7 @@
     error.setAttribute("role","status");
     const commit=el("button","保存","primary");
     commit.type="submit";
-    form.append(error,actions(button("キャンセル",()=>{if(confirmBoardBack()) $("crm-editor").close();}),commit));
+    form.append(error,actions(button("キャンセル",()=>$("crm-editor").close()),commit));
     form.onsubmit=handleBoardSave(form,commit,error,()=>
       submit(Object.fromEntries(Object.entries(controls).map(([key,field])=>[key,clean(field.value)]))),
     ()=>$("crm-editor").close());
