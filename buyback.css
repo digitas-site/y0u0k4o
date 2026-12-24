@@ -3,6 +3,7 @@
 #buyback-tabs [aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 .bb-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.bb-panel{padding:16px;min-width:0}.bb-panel h2,.bb-panel h3{margin:0 0 8px}
 #buyback-content .scroll,#buyback-editor .scroll,#mission-content .scroll{min-width:0;max-width:100%}
+main select{min-inline-size:0;max-inline-size:100%}
 .bb-toolbar,.bb-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .bb-toolbar{justify-content:space-between}
 .bb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:9px}
@@ -215,7 +216,39 @@ html.bb-session-paused :is(.shell,.bb-team-bar,dialog[open]){visibility:hidden}
 .bb-case-past .bb-estimate-breakdown .bb-table{font-size:.76rem}
 .bb-case-past .bb-estimate-breakdown .bb-table :is(th,td){padding:6px 5px}
 .bb-case-past .bb-estimate-breakdown .bb-table td:first-child{max-width:88px}
+.bb-table-fixed,.bb-customer-index .bb-table,.bb-mission-agenda .bb-table,.bb-kv .bb-table{table-layout:fixed}
+:is(.bb-table-fixed,.bb-customer-index .bb-table,.bb-mission-agenda .bb-table) :is(th,td,.link){overflow-wrap:anywhere}
+:is(.bb-table-fixed,.bb-customer-index .bb-table,.bb-mission-agenda .bb-table) .link{max-width:100%;white-space:normal}
 .bb-customer-index .bb-table{min-width:0}
+.bb-customer-index th:first-child{width:8.5rem}
+.bb-customer-index th:last-child{width:5.75rem}
+.bb-customer-index :is(th,td):last-child{text-align:end;font-variant-numeric:tabular-nums}
+@media(max-width:560px){
+  .bb-customer-index th:first-child{width:5.35rem}
+  .bb-customer-index th:last-child{width:4.65rem}
+  .bb-customer-index :is(th,td){padding-inline:6px}
+}
+.bb-mission-agenda th:first-child{width:7.5rem}
+.bb-mission-agenda th:nth-child(3){width:7.25rem}
+.bb-mission-agenda th:nth-child(4){width:6.25rem}
+.bb-mission-agenda th:last-child{width:10rem}
+#case-list table{table-layout:fixed}
+#case-list :is(th,td,.link){white-space:normal;overflow-wrap:anywhere}
+#case-list td:nth-child(2){white-space:pre-wrap}
+#case-list .link{max-width:100%}
+#case-list thead th:first-child{width:20%}
+#case-list thead th:nth-child(2){width:29%}
+#case-list thead th:nth-child(3),#case-list thead th:nth-child(4){width:12%}
+#case-list thead th:nth-child(5){width:11%}
+#case-list thead th:last-child{width:16%}
+#panels.pair{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+#panels.pair.single{grid-template-columns:minmax(0,1fr)}
+#reminders button>span{min-width:0;overflow-wrap:anywhere}
+#company-progress .progress-row b{min-width:0;overflow-wrap:anywhere}
+#crm-content .crm-stack{grid-template-columns:minmax(0,1fr)}
+#crm-content :is(.crm-panel>summary,.crm-list button,.crm-card button){overflow-wrap:anywhere}
+#crm-content :is(.crm-actions,.crm-list button){min-width:0;max-width:100%}
+@media(max-width:760px){#panels.pair{grid-template-columns:minmax(0,1fr)}}
 .bb-detail-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 .bb-detail-value{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .bb-detail-values{margin:0}

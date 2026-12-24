@@ -233,9 +233,19 @@
     }
     return row;
   }
-  function table(labels,rows,empty="対象データはありません。") {
+  function table(labels,rows,empty="対象データはありません。",widths) {
     const shell=caption(container("scroll"),"一覧表");shell.tabIndex=0;shell.setAttribute("role","region");
     const grid=el("table",undefined,"bb-table");
+    if(widths){
+      const columns=el("colgroup");
+      const minimum=widths.reduce((sum,width)=>sum+width,0);
+      for(const width of widths){
+        const column=el("col");column.style.width=100*width/minimum+"%";columns.append(column);
+      }
+      grid.classList.add("bb-table-fixed");
+      grid.style.minWidth=minimum+"rem";
+      grid.append(columns);
+    }
     const head=el("thead"), header=el("tr"), body=el("tbody");
     for (const title of labels) {const t=el("th",title);t.scope="col";header.append(t);}
     head.append(header);
@@ -1608,7 +1618,7 @@
       const visible=paged(rows,corporationPage,fill);
       output.replaceChildren(visible.controls,table(["法人コード","法人名","区分","顧客数"],visible.rows.map(row=>[
         row.code,button(row.name,()=>editCorporation(d,row),"link"),row.category,counts.get(row.id)??0
-      ])));
+      ]),undefined,[8,16,7,6]));
     }
     search.oninput=()=>{corporationSearch=search.value;fill(0);};fill(corporationPage);
     return container("bb-stack",toolbar("法人マスター",button("＋ 法人を登録",()=>editCorporation(d),"primary")),search,output);
@@ -2329,6 +2339,8 @@
     return candidates.some(date=>date&&(!filters.from||date>=filters.from)&&(!filters.until||date<=filters.until));
   }
   let pipelinePage=0;
+  const dealColumnWidths={customer:13,phase:8,created:7,units:5,owner:8,factory:7,amount:8,due:8,carrier:11,
+    no:7,title:15,customerCode:8,customerMemo:16,paymentTiming:11,estimateSource:14,surcharge:16,otherSurcharge:14};
   function dealList(d) {
     const results=container("bb-stack");
     const all=[...d.cases].sort((a,b)=>b.created.localeCompare(a.created)||b.no.localeCompare(a.no,"ja",{numeric:true}));
@@ -2376,7 +2388,7 @@
       const visible=paged(all,page,fill);
       results.replaceChildren(table(["商談番号・商談名",...shown.map(([,label])=>label)],visible.rows.map(row=>[
         button(row.no+"　"+row.title,()=>openCase(d,row),"link"),...shown.map(([, ,get])=>get(row))
-      ])),visible.controls);
+      ]),undefined,[17,...shown.map(([id])=>dealColumnWidths[id]??10)]),visible.controls);
     }
     const settings=columnSettings("case-columns",columns,next=>{shown=next;fill(pipelinePage);},defaults);
     shown=settings.columns;fill(pipelinePage);
@@ -2960,10 +2972,10 @@
           diff===null?"予定なし":el("span",(diff>0?"+":"")+diff+"台",diff?"pill over":"pill done"),
           estimateAmount(deal)==null?"未登録":amount(estimateAmount(deal))+" ／ "+(estimateExtra(deal)==null?"—":amount(estimateExtra(deal))),
           button((deal.quoteCheck??"未確認")+"／製番 "+(deal.serialCheck??"未確認"),()=>checkPayment(d,row))];
-      }))),
+      }),undefined,[13,8,6,7,11,12])),
       box("入庫明細",table(["入庫日","買取管理番号・明細","商談番号","工場","機種名","台数","システム金額","上乗せ額","買取金額"],
         details.map(x=>[x.date,button(x.slip+" / "+x.line,()=>viewReceipt(d,x),"link"),consultation(d,x.caseId)?.no,x.factory,x.item,x.units,
-          ...receiptMoney.map(([,key])=>x[key]==null?"":amount(x[key]))]))));
+          ...receiptMoney.map(([,key])=>x[key]==null?"":amount(x[key]))]),undefined,[7,11,7,6,13,5,7,7,7])));
   }
   const transportSettlement=["チャーター金額","システム金額","チャーター－システム金額の差額請求書","運賃以外支払（出庫・人工代等）","その他"];
   const transportExtras=["人工代","高速代（引取先→工場）","案件前後の高速代","その他"];
@@ -3287,12 +3299,13 @@
       ["fee","運賃",row=>amount(row.fee)],["request","依頼番号",row=>row.requestNo],["driver","ドライバー名",row=>row.driver],
       ["inbound","入庫日",row=>row.inboundDate],["note","連絡事項",row=>row.note]
     ];
+    const widths={pickup:8,deal:13,carrier:11,route:16,fee:7,request:8,driver:9,inbound:7,note:12};
     let shown;
     function fill(page){
       const visible=paged(rows,page,fill);
       output.replaceChildren(table([...shown.map(([,label])=>label),"詳細"],visible.rows.map(row=>[
         ...shown.map(([, ,get])=>get(row)),button("開く",()=>openTransport(d,row),"link")
-      ])),visible.controls);
+      ]),undefined,[...shown.map(([id])=>widths[id]),4.5]),visible.controls);
     }
     const settings=columnSettings("transport-columns",columns,next=>{shown=next;fill(0);});
     shown=settings.columns;fill(0);
@@ -3592,12 +3605,14 @@
       if (item.due===now) return el("span","本日","pill today");
       return el("span",item.ready?"対応時期":"予定",item.ready?"pill today":"pill open");
     };
-    const section=(title,items,empty)=>box(title+" "+items.length+"件",table(
-      ["区分","顧客・内容","日付","状況","操作"],items.map(item=>[
+    const section=(title,items,empty)=>{
+      const list=table(["区分","顧客・内容","日付","状況","操作"],items.map(item=>[
         item.type,container("bb-mission-item",button(item.title,item.open,"link"),el("span",item.customer,"sub")),
         item.due||"—",status(item),item.action
-      ]),empty
-    ));
+      ]),empty);
+      list.classList.add("bb-mission-agenda");
+      return box(title+" "+items.length+"件",list);
+    };
     const mentions=d.cases.flatMap(row=>(row.chat??[]).filter(post=>post.mentions?.includes(user.id))
       .map(post=>({row,post,isRead:post.readBy?.includes(user.id)})))
       .sort((a,b)=>Number(Boolean(a.isRead))-Number(Boolean(b.isRead))||b.post.at.localeCompare(a.post.at));
@@ -3873,6 +3888,12 @@
   }
   let searchKind="cases";
   const searchSettings=new Map();
+  const searchColumnWidth=label=>{
+    if(label==="詳細"||label.endsWith("台数")) return 5;
+    if(/名$|顧客$|親法人$|住所|所在地|取先|搬入先$|メモ|備考|事項|内容/.test(label)) return 14;
+    if(/日$|番号$|コード$|金額$|運賃$/.test(label)) return 8;
+    return 10;
+  };
   function searchRecords(d) {
     const kinds=[
       ["cases","商談"],["receipts","入庫明細"],["corporations","法人マスター"],["customers","顧客マスター"],
@@ -4067,7 +4088,9 @@
       const next=button("次の100件",()=>updateResults(state.page+1));
       previous.disabled=state.page===0;next.disabled=state.page+1===pages;
       const pageRows=shown.slice(state.page*pageSize,(state.page+1)*pageSize);
-      result.replaceChildren(table([...state.visible,"詳細"],pageRows.map(row=>[...state.visible.map(label=>value(row,label)),button("開く",open(row),"link")])),
+      const headers=[...state.visible,"詳細"];
+      result.replaceChildren(table(headers,pageRows.map(row=>[...state.visible.map(label=>value(row,label)),button("開く",open(row),"link")]),
+        undefined,headers.map(searchColumnWidth)),
         container("bb-tools",previous,el("span",(state.page+1)+" / "+pages+"ページ　全"+number.format(shown.length)+"件","sub"),next));
     }
     function showColumns(){
