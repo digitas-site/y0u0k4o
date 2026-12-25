@@ -2486,22 +2486,39 @@
     stage.append(finished?box("入庫済・参考見積・失注",periodControls(),boardRegion):box("進行中の商談（全期間）",boardRegion));
     return stage;
   }
-  function customerReceiptSummary(d,related){
-    const caseNumbers=new Map(related.map(row=>[row.id,row.no]));
+  function receiptSummary(rows,{title="入庫実績（買取管理番号別）",account,showDeals=false}={}){
     const groups=new Map();
-    d.receipts.forEach((row,index)=>{
-      if(!caseNumbers.has(row.caseId)) return;
-      const key=text(row.slip)||"明細:"+index;
-      const group=groups.get(key)??{number:row.slip,dates:new Set(),deals:new Set(),factories:new Set(),units:0};
-      if(row.date) group.dates.add(row.date);
-      if(row.factory) group.factories.add(row.factory);
-      group.deals.add(caseNumbers.get(row.caseId));
+    for(const row of rows){
+      const memo=["-","(空白)"].includes(normalized(row.sourceMemo))?"":text(row.sourceMemo);
+      const code=row.sourceCustomerCode||account?.code||"";
+      const name=row.sourceCustomerName||account?.name||"";
+      const identity=[row.slip,row.receptionDate??"",memo,code,name,row.factory,row.date??""];
+      const key=JSON.stringify(identity);
+      const group=groups.get(key)??{identity,deals:new Set(),units:0,amounts:[0,0,0]};
+      if(row.dealNo) group.deals.add(row.dealNo);
       group.units+=Number(row.units)||0;
+      group.amounts=receiptMoney.map(([,field],index)=>{
+        const subtotal=group.amounts[index];
+        const value=row[field];
+        return subtotal!=null&&Number.isSafeInteger(value)&&Number.isSafeInteger(subtotal+value)?subtotal+value:null;
+      });
       groups.set(key,group);
-    });
-    return [...groups.values()].map(group=>[
-      group.number,[...group.dates].sort().reverse().join("、"),[...group.deals].join("、"),[...group.factories].join("、"),number.format(group.units)
-    ]).sort((a,b)=>b[1].localeCompare(a[1]));
+    }
+    const labels=["買取管理番号","受付日","備考１","顧客コード","店舗・関連会社名","入庫台数",...receiptMoney.map(([label])=>label),"工場","入庫日",
+      ...(showDeals?["商談番号"]:[])];
+    const widths=[7.5,6.5,6,6,12,5,7,6.5,7,4,6.5,...(showDeals?[7.5]:[])];
+    const summary=[...groups.values()].sort((a,b)=>b.identity[6].localeCompare(a.identity[6])||byCode({code:a.identity[0]},{code:b.identity[0]}));
+    const output=container("bb-stack");
+    function draw(page){
+      const visible=paged(summary,page,draw,title);
+      const grid=table(labels,visible.rows.map(({identity,deals,units,amounts})=>[
+        ...identity.slice(0,5),number.format(units),...amounts.map(value=>value==null?"—":amount(value)),...identity.slice(5),
+        ...(showDeals?[[...deals].join("、")]:[])
+      ]),"入庫実績はまだありません。",widths);
+      output.replaceChildren(...(visible.bottom.length?[visible.top]:[]),grid,...visible.bottom);
+    }
+    draw(0);
+    return container("bb-stack",el("h3",title),output);
   }
   let customerPage=0;
   function customerDetails(d,record){
@@ -2524,6 +2541,8 @@
     const log=d.activities.filter(row=>row.customer===record.id).sort((a,b)=>b.date.localeCompare(a.date));
     form.removeAttribute("data-board-editor");
     form.onsubmit=event=>event.preventDefault();
+    const relatedNumbers=new Map(related.map(row=>[row.id,row.no]));
+    const arrivals=d.receipts.filter(row=>relatedNumbers.has(row.caseId)).map(row=>({...row,dealNo:relatedNumbers.get(row.caseId)}));
     form.replaceChildren(heading,container("bb-tools",button("顧客を編集",()=>editCustomer(d,record),"primary"),
       button("＋ 商談",()=>editCase(d,{},record.id)),button("＋ 活動",()=>editActivity(d,{},record.id)),button("＋ 顧客周期",()=>editCycle(d,record))),
       el("h3","登録情報"),customerDetails(d,record),...displayedExtras(d,"customers",record),el("h3","商談履歴"),
@@ -2531,7 +2550,7 @@
       el("h3","活動履歴"),table(["活動日","種別","内容","次回予定"],log.map(x=>[
         button(x.date,()=>editActivity(d,x),"link"),x.type,x.note,x.nextDate
       ]),"活動履歴はまだありません。"),
-      el("h3","入庫実績（買取管理番号別）"),table(["買取管理番号","入庫日","商談番号","工場","総台数"],customerReceiptSummary(d,related),"入庫実績はまだありません。"),
+      receiptSummary(arrivals,{account:record,showDeals:true}),
       customerCycles(d,record),
       container("actions bb-dialog-actions",archiveAction("customers",record),button("閉じる",()=>dialog.close())));
     if(!dialog.open) dialog.showModal();
@@ -2593,6 +2612,17 @@
   const receiptRequired=receiptHeaders.filter(key=>key!=="商談番号");
   const receiptMoney=[["システム金額","systemAmount"],["上乗せ額","surchargeAmount"],["買取金額","purchaseAmount"]];
   const receiptColumns=[...receiptHeaders,"受付日","備考１",...receiptMoney.map(([label])=>label)];
+  function receiptFromRow(row){
+    const record={slip:row["買取管理番号"],line:row["明細番号"],date:row["入庫日"],factory:row["工場"],item:row["機種名"],units:Number(row["台数"])};
+    for(const [label,key] of receiptMoney){
+      const value=row[label];
+      if(value!=null&&value!=="") record[key]=Number(value);
+    }
+    const details={receptionDate:row["受付日"],sourceMemo:row["備考１"],sourceCustomerCode:row["顧客コード"],sourceCustomerName:row.sourceCustomerName,
+      machineCode:row.machineCode,maker:row.maker,formUnits:row.formUnits};
+    for(const [key,value] of Object.entries(details)) if(value) record[key]=value;
+    return record;
+  }
   const activityHeaders=["顧客コード","商談番号","活動日","種別","活動内容","次回予定日"];
   function records(csv,headers,required) {
     const [header,...rows]=boardCsv.parse(csv);
@@ -2625,21 +2655,16 @@
       const error=message=>new Error(rowNumber+"行目　"+message);
       const account=accountsByCode.get(receiptLookupKey(row["顧客コード"]));
       if(!account) throw error("顧客コードが見つからないか、重複しています。");
-      const no=text(row.chosenDeal||row["商談番号"]),slip=row["買取管理番号"],line=row["明細番号"],date=row["入庫日"],factory=row["工場"],item=row["機種名"];
+      const record=receiptFromRow(row);
+      const {slip,line,date,factory,item}=record;
+      const no=text(row.chosenDeal||row["商談番号"]);
       if (!slip||!line||!factory||!item||!validDate(date)||date>today()) throw error("買取管理番号・明細番号・入庫日・工場・機種名を確認してください。");
-      const units=integer(row["台数"],rowNumber+"行目の台数",100000);
-      if (!units) throw error("台数は1以上にしてください。");
-      const receptionDate=row["受付日"]??"";
-      if (receptionDate&&!validDate(receptionDate)) throw error("受付日を確認してください。");
-      const recordedAmounts={};
+      if(!integer(row["台数"],rowNumber+"行目の台数",100000)) throw error("台数は1以上にしてください。");
+      if(record.receptionDate&&!validDate(record.receptionDate)) throw error("受付日を確認してください。");
       for(const [label,key] of receiptMoney){
-        const cell=row[label]??"";
-        if(cell==="") continue;
-        if(!/^-?\d+$/.test(cell)||!Number.isSafeInteger(Number(cell))) throw error(label+"を整数で確認してください。");
-        recordedAmounts[key]=Number(cell);
+        if(key in record&&(!/^-?\d+$/.test(row[label])||!Number.isSafeInteger(record[key]))) throw error(label+"を整数で確認してください。");
       }
-      if(receiptMoney.every(([,key])=>key in recordedAmounts)&&
-        recordedAmounts.systemAmount+recordedAmounts.surchargeAmount!==recordedAmounts.purchaseAmount)
+      if(receiptMoney.every(([,key])=>key in record)&&record.systemAmount+record.surchargeAmount!==record.purchaseAmount)
         throw error("システム金額と上乗せ額の合計が買取金額と一致しません。");
       const key=normalized(slip)+"\0"+normalized(line);
       const prior=keys.get(key);
@@ -2664,12 +2689,7 @@
         }
         if (!deal) throw error("取り込み済みの明細です。既存の商談番号を指定してください。");
       }
-      const record={caseId:deal.id,slip,line,date,factory,item,units,...recordedAmounts};
-      if(row.machineCode) record.machineCode=row.machineCode;
-      if(row.maker) record.maker=row.maker;
-      if(row.formUnits) record.formUnits=row.formUnits;
-      if(receptionDate) record.receptionDate=receptionDate;
-      if(row["備考１"]) record.sourceMemo=row["備考１"];
+      record.caseId=deal.id;
       if (prior) {
         const target=transfers.get(prior)?.deal??oldDeal;
         const transfer=target?.id!==deal.id;
@@ -2833,7 +2853,7 @@
       } catch(issue){notice.textContent=issue.message;load.disabled=false;}
     },"primary");
     const section=box("入庫実績の取り込み",
-      el("p","元データのExcel（.xlsx）をそのまま選べます。CSVひな形は入庫明細をCSVで用意する場合に使います。読み込み後、照合結果を確認して取り込みを確定してください。","sub"),
+      el("p","基幹システム出力のExcel（.xlsx）をそのまま選べます。「元データ」のA〜W列から台数・金額を集計します。読み込み後、照合結果を確認して取り込みを確定してください。","sub"),
       container("bb-tools",picker,load,
         button("CSVひな形",()=>boardCsv.download("入庫実績-ひな形.csv",[receiptHeaders,example]))),notice);
     if (!receiptDraft) return section;
@@ -2850,6 +2870,7 @@
     const links=new Map(d.cases.map(deal=>[deal.id,deal]));
     const matched=row=>match(row["顧客コード"],row.chosenDeal||row["商談番号"]||row["備考１"]);
     const previousDeal=row=>links.get(existing.get(normalized(row["買取管理番号"])+"\0"+normalized(row["明細番号"]))?.caseId);
+    const accounts=new Map(d.customers.map(row=>[receiptLookupKey(row.code),row]));
     const linked=eligible.filter(row=>{
       const deal=matched(row)??previousDeal(row);
       return deal&&!deal.directKey;
@@ -2868,7 +2889,6 @@
     }
     if(unmatched.size){
       const output=container("bb-stack");
-      const accounts=new Map(d.customers.map(row=>[receiptLookupKey(row.code),row]));
       const candidateDeals=new Map();
       for(const deal of d.cases){
         if(deal.directKey) continue;
@@ -2915,6 +2935,13 @@
         headings,...[...issues].map(([row,message])=>issueRows(row,message))
       ])),output));
     }
+    if(eligible.length) section.append(receiptSummary(eligible.map(row=>{
+      const record=receiptFromRow(row);
+      record.sourceCustomerName??=accounts.get(receiptLookupKey(row["顧客コード"]))?.name;
+      const deal=matched(row)??previousDeal(row);
+      if(deal&&!deal.directKey) record.dealNo=deal.no;
+      return record;
+    }),{title:"取込対象の集計（買取管理番号別）",showDeals:true}));
     const commit=button(errors.length?"取込対象の "+number.format(eligible.length)+" 明細を取り込む":"確認済みの入庫実績を取り込む",()=>{
       try {
         const out=importReceipts(data(),eligible);
@@ -2936,7 +2963,8 @@
     form.removeAttribute("data-board-editor");
     const heading=el("h2","入庫明細　"+row.slip+" / "+row.line);heading.id="buyback-dialog-title";
     const entries=[
-      ["商談番号",deal?.no],["顧客",customerName(d,deal?.customer)],["入庫日",row.date],["受付日",row.receptionDate],
+      ["商談番号",deal?.no],["顧客",customerName(d,deal?.customer)],
+      ...(row.sourceCustomerName?[["店舗・関連会社名（出力元）",row.sourceCustomerName]]:[]),["入庫日",row.date],["受付日",row.receptionDate],
       ["工場",row.factory],["機種名",row.item],["機種コード",row.machineCode],["メーカー",row.maker],["合計台数",row.units],
       ...Object.entries(row.formUnits??{}).map(([type,units])=>[type+"台数",units]),
       ...receiptMoney.map(([name,key])=>[name,row[key]==null?"":amount(row[key])]),["備考１",row.sourceMemo]
@@ -2952,6 +2980,7 @@
     const rows=[...received(d,deal.id)].sort((a,b)=>b.date.localeCompare(a.date));
     return container("bb-stack",el("h3","入庫実績"),
       el("p","累計 "+number.format(totalUnits(rows))+"台 ／ 明細 "+number.format(rows.length)+"件","sub"),
+      ...(rows.length?[receiptSummary(rows,{title:"買取管理番号別の集計",account:customer(d,deal.customer)}),el("h3","入庫明細")]:[]),
       table(["入庫日","買取管理番号・明細","工場","機種名","台数","買取金額"],rows.map(row=>[
         row.date,button(row.slip+" / "+row.line,()=>viewReceipt(d,row),"link"),row.factory,row.item,row.units,
         row.purchaseAmount==null?"—":amount(row.purchaseAmount)
@@ -3845,7 +3874,7 @@
       }catch(error){banner.textContent=error.message;load.disabled=false;}
     },"primary");
     const section=container("bb-stack",toolbar("Excel取込"),migrationPanel(),box("データの種類とファイル",container("bb-tools",kind,file,load,exampleExcel()),banner,
-      el("p","Excelひな形は顧客・商談・入庫・活動のサンプルです。元データの入庫Excelはひな形に転記せず、入庫実績を選んで読み込めます。","sub"),
+      el("p","Excelひな形は顧客・商談・入庫・活動のサンプルです。基幹システム出力のExcelを使う場合は、データの種類で「入庫実績」を選びます。","sub"),
       el("p","初期データは顧客 → 初期商談 → 入庫実績・活動履歴の順が基本です。列順や見出しが異なる場合は取込先と照合してください。","sub")));
     if(!excelSource) return section;
     if(excelType==="receipts"){
