@@ -2465,9 +2465,10 @@
         const matching=rows.filter(row=>row.phase===phase);
         const lane=container("bb-lane",el("h3",stageLabel(d,phase)+"　"+matching.length+"件"),el("p",number.format(matching.reduce((n,x)=>n+estimateUnits(x),0))+"台","sub"));
         for (const row of matching) {
+          const code=text(customer(d,row.customer)?.code);
           const card=container("box bb-card"+(waiting(row,d)?" bb-alert":""),
             button(row.title,()=>openCase(d,row),"link"),
-            el("span",row.no+"　"+customerName(d,row.customer),"sub"),
+            el("span",row.no+"　"+customerName(d,row.customer)+(code?`（${code}）`:""),"sub"),
             el("span",number.format(estimateUnits(row))+"台"),
             el("span",row.quoted?"提出 "+row.quoted:"商談 "+row.created,"sub"));
           if (waiting(row,d)) card.append(followupCopy(d,row));
