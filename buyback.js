@@ -36,6 +36,14 @@
   const selected = (items,key) => items.find(x=>x.id===key);
   const customer = (data,key) => selected(data.customers,key);
   const consultation = (data,key) => selected(data.cases,key);
+  // Keep imported names intact for editing and matching. Split legacy notes only for display.
+  function customerChoice(row) {
+    const note=/^(.+?)\s*[(（]\s*(善都の窓口)?\s*顧客(?:コード|№|No\.?|番号)\s*(?:無し|なし)\s*[)）]?\s*$/i.exec(row.name);
+    const code=text(row.code);
+    return {id:row.id,label:note?note[1]:row.name,
+      detail:[code,note?.[2],note&&!code?"顧客コードなし":""].filter(Boolean).join(" ・ ")};
+  }
+  const displayName = row => row ? customerChoice(row).label : "顧客未登録";
   const customerName = (data,key) => customer(data,key)?.name ?? "顧客未登録";
   const received = (data,key) => data.receipts.filter(row=>row.caseId===key);
   const totalUnits = lines => lines.reduce((sum,row)=>sum+row.units,0);
@@ -221,7 +229,7 @@
   }
   const opts = list => list.map(x=>[x,x]);
   const byCode = (a,b) => text(a.code).localeCompare(text(b.code),"ja",{numeric:true});
-  const customers = d => [...d.customers].sort(byCode).map(x=>[x.id,x.code+"　"+x.name]);
+  const customers = d => [...d.customers].sort(byCode).map(x=>[x.id,[text(x.code),displayName(x)].filter(Boolean).join("　")]);
   const cases = d => d.cases.map(x=>[x.id,x.no+"　"+x.title]);
   function tableRow(cells) {
     const row=el("tr");
@@ -360,7 +368,7 @@
   const masterSources=[["manual","手入力の選択肢"],["customers","顧客マスター"],["corporations","法人マスター"],
     ["people","登録アカウント"],["carriers","運送会社マスター"]];
   const masterRows={
-    customers:d=>[...d.customers].sort(byCode).map(row=>({id:row.id,label:row.name,detail:row.code})),
+    customers:d=>[...d.customers].sort(byCode).map(customerChoice),
     corporations:d=>[...d.corporations].sort(byCode).map(row=>({id:row.id,label:[row.code,row.name].filter(Boolean).join("　")})),
     people:()=>profiles().map(row=>({id:row.id,label:row.label,detail:row.id})),
     carriers:d=>d.carriers.map(row=>({id:row.id,label:row.name,detail:row.code}))
@@ -1012,7 +1020,7 @@
   }
   function dealFieldValue(d,row,id,account=customer(d,row.customer)){
     switch(id){
-      case "customer": return account?.name??"顧客未登録";
+      case "customer": return displayName(account);
       case "phase": return stageLabel(d,row.phase);
       case "ownerId": return row.ownerId?assignee(row.ownerId):row.holder;
       case "nextCheck": return row.nextCheck||followupDate(row,d);
@@ -1067,7 +1075,7 @@
     }
     const heading=el("h2",record.no+"　"+record.title);heading.id="buyback-dialog-title";
     const jump=id=>document.getElementById(id)?.scrollIntoView({block:"start"});
-    form.replaceChildren(heading,el("p",customerName(d,record.customer)+" ／ "+stageLabel(d,record.phase),"sub"),
+    form.replaceChildren(heading,el("p",displayName(customer(d,record.customer))+" ／ "+stageLabel(d,record.phase),"sub"),
       container("bb-tools",...(editable?[button("商談を編集",()=>editCase(d,record),"primary")]:[]),
         button("商談履歴へ",()=>jump("bb-case-timeline")),button("商談チャットへ",()=>openCase(data(),consultation(data(),record.id),"bb-case-chat"))),
       caseDetailFields(d,record),estimateView(record),caseReceipts(d,record),
@@ -1588,7 +1596,7 @@
       save("法人を保存しました。");
     },more=>{
       if(record.id) more.append(table(["顧客コード","顧客名"],d.customers.filter(x=>x.corporationId===record.id).map(x=>[
-        x.code,button(x.name,()=>openCustomer(d,x),"link")
+        x.code,button(displayName(x),()=>openCustomer(d,x),"link")
       ]),"紐づいた顧客はありません。"),archiveAction("corporations",record));
       if(record.source) more.append(sourceFields(record.source));
     });
@@ -1915,7 +1923,7 @@
     const isNew=!saved&&!copy;
     const current=copy?today():record.created??today();
     const initialCustomer=record.customer??forCustomer;
-    const titleFor=(key,date)=>key?date.slice(2).replaceAll("-",".")+" "+customerName(d,key):"";
+    const titleFor=(key,date)=>key?date.slice(2).replaceAll("-",".")+" "+displayName(customer(d,key)):"";
     const layout=fieldLayout(d,"cases");
     const initialOwner=record.ownerId??(saved?"":activeUser());
     const memoSeparator=layout.methods?.memo==="text"?" / ":"\n\n";
@@ -2465,10 +2473,11 @@
         const matching=rows.filter(row=>row.phase===phase);
         const lane=container("bb-lane",el("h3",stageLabel(d,phase)+"　"+matching.length+"件"),el("p",number.format(matching.reduce((n,x)=>n+estimateUnits(x),0))+"台","sub"));
         for (const row of matching) {
-          const code=text(customer(d,row.customer)?.code);
+          const account=customer(d,row.customer),code=text(account?.code);
           const card=container("box bb-card"+(waiting(row,d)?" bb-alert":""),
-            button(row.title,()=>openCase(d,row),"link"),
-            el("span",row.no+"　"+customerName(d,row.customer)+(code?`（${code}）`:""),"sub"),
+            button(account?.name && /^\d{2}\.\d{2}\.\d{2} $/.test(row.title?.slice(0,9)) && row.title.slice(9)===account.name
+              ? row.title.slice(0,9)+displayName(account) : row.title,()=>openCase(d,row),"link"),
+            el("span",row.no+"　"+displayName(account)+(code?`（${code}）`:""),"sub"),
             el("span",number.format(estimateUnits(row))+"台"),
             el("span",row.quoted?"提出 "+row.quoted:"商談 "+row.created,"sub"));
           if (waiting(row,d)) card.append(followupCopy(d,row));
@@ -2524,7 +2533,7 @@
   let customerPage=0;
   function customerDetails(d,record){
     const parent=selected(d.corporations,record.corporationId);
-    const values={...record,
+    const values={...record,name:displayName(record),
       corporationId:parent?[parent.code,parent.name].filter(Boolean).join("　"):"",
       ownerId:record.ownerId?assignee(record.ownerId):record.holder,
       payment:customerPayment(record,"payment"),paymentTiming:customerPayment(record,"paymentTiming"),
@@ -2537,7 +2546,7 @@
   function openCustomer(d,record){
     if(!record) return;
     const form=$("buyback-form"),dialog=$("buyback-editor");
-    const heading=el("h2",record.code+"　"+record.name);heading.id="buyback-dialog-title";
+    const heading=el("h2",[text(record.code),displayName(record)].filter(Boolean).join("　"));heading.id="buyback-dialog-title";
     const related=d.cases.filter(row=>row.customer===record.id).sort((a,b)=>b.created.localeCompare(a.created));
     const log=d.activities.filter(row=>row.customer===record.id).sort((a,b)=>b.date.localeCompare(a.date));
     form.removeAttribute("data-board-editor");
@@ -2546,7 +2555,7 @@
     const arrivals=d.receipts.filter(row=>relatedNumbers.has(row.caseId)).map(row=>({...row,dealNo:relatedNumbers.get(row.caseId)}));
     form.replaceChildren(heading,container("bb-tools",button("顧客を編集",()=>editCustomer(d,record),"primary"),
       button("＋ 商談",()=>editCase(d,{},record.id)),button("＋ 活動",()=>editActivity(d,{},record.id)),button("＋ 顧客周期",()=>editCycle(d,record))),
-      el("h3","登録情報"),customerDetails(d,record),...displayedExtras(d,"customers",record),el("h3","商談履歴"),
+      el("h3","登録情報"),...(displayName(record)!==record.name?[el("p",customerChoice(record).detail,"sub")]:[]),customerDetails(d,record),...displayedExtras(d,"customers",record),el("h3","商談履歴"),
       table(["商談日","商談番号・商談名","商談状況"],related.map(row=>[row.created,button(row.no+"　"+row.title,()=>openCase(d,row),"link"),stageLabel(d,row.phase)]),"商談はまだありません。"),
       el("h3","活動履歴"),table(["活動日","種別","内容","次回予定"],log.map(x=>[
         button(x.date,()=>editActivity(d,x),"link"),x.type,x.note,x.nextDate
@@ -2574,7 +2583,7 @@
       for(const row of d.cases) dealCounts.set(row.customer,(dealCounts.get(row.customer)??0)+1);
       for(const [group,members] of groups){
         const list=table(["顧客コード","顧客名","商談件数"],
-          members.map(record=>[record.code,button(record.name,()=>openCustomer(d,record),"link"),dealCounts.get(record.id)??0]));
+          members.map(record=>[record.code,button(displayName(record),()=>openCustomer(d,record),"link"),dealCounts.get(record.id)??0]));
         list.classList.add("bb-customer-index");
         output.append(box(group,list));
       }
